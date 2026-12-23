@@ -1,0 +1,45 @@
+name: Build iPad App (macOS)
+
+# 无需自己的苹果电脑：把本仓库推到 GitHub 后，在 Actions 里手动运行此工作流，
+# 云端 macOS 会编译出真机可侧载的 iPadCalendarWeather.ipa，下载到 Windows 后用
+# Sideloadly 以免费 Apple ID 签名，即可通过 USB 安装到已连接的 iPad。
+# 公开仓库免费使用 macOS runner。
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build unsigned device .app (arm64, for sideloading)
+        working-directory: iPadCalendarWeather
+        run: |
+          xcodebuild -project iPadCalendarWeather.xcodeproj \
+            -scheme iPadCalendarWeather \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package into sideloadable .ipa
+        working-directory: iPadCalendarWeather
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/iPadCalendarWeather.app Payload/
+          zip -qr iPadCalendarWeather.ipa Payload
+          ls -lh iPadCalendarWeather.ipa
+
+      - name: Upload .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPadCalendarWeather-ipa
+          path: iPadCalendarWeather/iPadCalendarWeather.ipa
+          retention-days: 30
