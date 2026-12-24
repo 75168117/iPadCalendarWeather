@@ -6,6 +6,8 @@ name: Build iPad App (macOS)
 # 公开仓库免费使用 macOS runner。
 on:
   workflow_dispatch:
+  push:
+    branches: [ main ]
 
 jobs:
   build:
