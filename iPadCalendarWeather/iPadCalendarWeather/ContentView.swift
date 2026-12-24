@@ -9,6 +9,7 @@ extension Color {
     static let appCard     = Color(red: 0.965, green: 0.965, blue: 0.957)
     static let appCardSoft = Color(red: 0.941, green: 0.941, blue: 0.929)
     static let appLine     = Color(red: 0.851, green: 0.851, blue: 0.835)
+    static let appGrid     = Color(red: 0.890, green: 0.890, blue: 0.878)
     static let appInk      = Color(red: 0.114, green: 0.114, blue: 0.114)
     static let appMuted    = Color(red: 0.722, green: 0.722, blue: 0.722)
     static let appMuted2   = Color(red: 0.608, green: 0.608, blue: 0.608)
@@ -22,11 +23,20 @@ private enum CalendarCell {
     case day(Date, LunarInfo?)
 }
 
+private struct VisibleMonthKey: PreferenceKey {
+    static var defaultValue: [Int: CGFloat] { [:] }
+    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+        value.merge(nextValue()) { a, _ in a }
+    }
+}
+
 struct ContentView: View {
     @StateObject private var store = WeatherStore()
     @State private var now = Date()
-    @State private var viewDate = ContentView.monthStart(of: Date())
+    @State private var displayedMonth = ContentView.monthStart(of: Date())
+    @State private var visibleMonthID = ContentView.monthID(for: ContentView.monthStart(of: Date()))
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
+    @State private var scrollProxy: ScrollViewProxy?
     @State private var showCitySheet = false
     @State private var citySearch = ""
     @State private var batteryLevel: Float = -1
@@ -101,19 +111,19 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(timeHM)
-                    .font(.system(size: u * 0.110, weight: .ultraLight))
+                    .font(.system(size: u * 0.078, weight: .ultraLight))
                     .monospacedDigit()
-                    .tracking(-u * 0.004)
+                    .tracking(-u * 0.003)
                     .foregroundColor(.appInk)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                 Text(timeSec)
-                    .font(.system(size: u * 0.038, weight: .light))
+                    .font(.system(size: u * 0.078, weight: .ultraLight))
                     .monospacedDigit()
                     .foregroundColor(.appRed)
-                    .padding(.leading, u * 0.006)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
-            .minimumScaleFactor(0.7)
             Spacer(minLength: 0)
             Text(clockSub)
                 .font(.system(size: u * 0.014))
@@ -224,8 +234,8 @@ struct ContentView: View {
                 Text("实况")
                     .font(.system(size: u * 0.0115, weight: .medium))
                     .foregroundColor(.white)
-                    .rotationEffect(.degrees(90))
-                    .frame(width: u * 0.020, height: u * 0.046)
+                    .padding(.horizontal, u * 0.006)
+                    .padding(.vertical, u * 0.003)
                     .background(Color.appRed, in: RoundedRectangle(cornerRadius: 4))
                 HStack(spacing: u * 0.003) {
                     Image(systemName: "thermometer")
@@ -298,11 +308,11 @@ struct ContentView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 Spacer(minLength: u * 0.008)
-                HStack(spacing: u * 0.008) {
+                HStack(spacing: u * 0.012) {
                     navButton("今", u: u, action: jumpToday)
-                    navButton("‹", u: u, action: { shiftMonth(-1) })
-                    navButton("›", u: u, action: { shiftMonth(1) })
-                    HStack(spacing: u * 0.004) {
+                    navButton("‹", u: u, action: { goMonth(-1) })
+                    navButton("›", u: u, action: { goMonth(1) })
+                    HStack(spacing: u * 0.005) {
                         if batteryLevel >= 0 {
                             Text("\(Int(batteryLevel * 100))%")
                                 .font(.system(size: u * 0.015))
@@ -315,7 +325,7 @@ struct ContentView: View {
             .padding(.bottom, u * 0.014)
 
             weekBar(u: u)
-            calendarGrid(u: u)
+            monthScroller(u: u)
         }
         .padding(.horizontal, u * 0.028)
         .padding(.top, u * 0.018)
@@ -325,10 +335,10 @@ struct ContentView: View {
     private func navButton(_ title: String, u: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: u * 0.016))
-                .foregroundColor(.appMuted)
-                .frame(width: u * 0.032, height: u * 0.032)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.appLine, lineWidth: 1))
+                .font(.system(size: u * 0.026, weight: .medium))
+                .foregroundColor(.appMuted2)
+                .frame(width: u * 0.052, height: u * 0.052)
+                .overlay(RoundedRectangle(cornerRadius: u * 0.012).stroke(Color.appLine, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -365,33 +375,97 @@ struct ContentView: View {
         .padding(.bottom, u * 0.008)
     }
 
-    private func calendarGrid(u: CGFloat) -> some View {
-        let rowCount = Int(ceil(Double(cells.count) / 7.0))
-        return VStack(spacing: 0) {
-            ForEach(0..<rowCount, id: \.self) { r in
-                HStack(spacing: 0) {
-                    ForEach(0..<7, id: \.self) { c in
-                        cellView(index: r * 7 + c, u: u)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private func monthScroller(u: CGFloat) -> some View {
+        GeometryReader { geo in
+            let pageH = max(geo.size.height, u * 0.34)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Self.allMonthIDs, id: \.self) { mid in
+                            monthPage(id: mid, u: u)
+                                .frame(height: pageH)
+                                .id(mid)
+                        }
+                    }
+                }
+                .coordinateSpace(name: "calScroll")
+                .onPreferenceChange(VisibleMonthKey.self) { dict in
+                    guard let best = dict.min(by: { abs($0.value) < abs($1.value) })?.key else { return }
+                    if best != visibleMonthID {
+                        visibleMonthID = best
+                        displayedMonth = Self.date(fromMonthID: best)
+                    }
+                }
+                .onAppear {
+                    scrollProxy = proxy
+                    let target = Self.monthID(for: displayedMonth)
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(target, anchor: .top)
                     }
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .gesture(
-            DragGesture(minimumDistance: 50)
-                .onEnded { value in
-                    if abs(value.translation.width) > 50 {
-                        shiftMonth(value.translation.width < 0 ? 1 : -1)
-                    }
-                }
+    }
+
+    private func monthPage(id: Int, u: CGFloat) -> some View {
+        let year = id / 12
+        let month = id % 12 + 1
+        let cs = cells(for: Self.date(fromMonthID: id))
+        return VStack(spacing: 0) {
+            Text("\(year)年\(month)月")
+                .font(.system(size: u * 0.015, weight: .medium))
+                .foregroundColor(.appMuted2)
+                .padding(.top, u * 0.006)
+                .padding(.bottom, u * 0.008)
+            gridView(cells: cs, u: u)
+        }
+        .background(
+            GeometryReader { gp in
+                Color.clear.preference(key: VisibleMonthKey.self,
+                                       value: [id: gp.frame(in: .named("calScroll")).minY])
+            }
         )
     }
 
-    private func cellView(index: Int, u: CGFloat) -> some View {
+    private func gridView(cells cs: [CalendarCell], u: CGFloat) -> some View {
+        GeometryReader { geo in
+            let colW = geo.size.width / 7
+            let rowH = geo.size.height / 6
+            ZStack {
+                Path { p in
+                    for i in 1..<6 {
+                        let y = rowH * CGFloat(i)
+                        p.move(to: CGPoint(x: 0, y: y))
+                        p.addLine(to: CGPoint(x: geo.size.width, y: y))
+                    }
+                    for j in 1..<7 {
+                        let x = colW * CGFloat(j)
+                        p.move(to: CGPoint(x: x, y: 0))
+                        p.addLine(to: CGPoint(x: x, y: geo.size.height))
+                    }
+                }
+                .stroke(Color.appGrid, lineWidth: 1)
+
+                VStack(spacing: 0) {
+                    ForEach(0..<6, id: \.self) { r in
+                        HStack(spacing: 0) {
+                            ForEach(0..<7, id: \.self) { c in
+                                cellView(index: r * 7 + c, cells: cs, u: u)
+                                    .frame(width: colW, height: rowH)
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .overlay(Rectangle().stroke(Color.appGrid, lineWidth: 1))
+        }
+    }
+
+    private func cellView(index: Int, cells cs: [CalendarCell], u: CGFloat) -> some View {
         Group {
-            if index < cells.count {
-                switch cells[index] {
+            if index < cs.count {
+                switch cs[index] {
                 case .day(let date, let info):
                     let cal = Calendar.current
                     let dayNum = cal.component(.day, from: date)
@@ -506,19 +580,20 @@ struct ContentView: View {
 
     // MARK: - 数据与工具
 
-    private var cells: [CalendarCell] {
+    private func cells(for month: Date) -> [CalendarCell] {
         let cal = Calendar.current
-        let comps = cal.dateComponents([.year, .month], from: viewDate)
-        guard let year = comps.year, let month = comps.month,
-              let first = cal.date(from: DateComponents(year: year, month: month, day: 1)),
+        let comps = cal.dateComponents([.year, .month], from: month)
+        guard let year = comps.year, let monthVal = comps.month,
+              let first = cal.date(from: DateComponents(year: year, month: monthVal, day: 1)),
               let range = cal.range(of: .day, in: .month, for: first) else { return [] }
         let lead = (cal.component(.weekday, from: first) + 5) % 7 // 周一为第一列
         var result = [CalendarCell](repeating: .empty, count: lead)
         for d in range {
-            if let date = cal.date(from: DateComponents(year: year, month: month, day: d)) {
+            if let date = cal.date(from: DateComponents(year: year, month: monthVal, day: d)) {
                 result.append(.day(date, LunarCalendar.info(for: date)))
             }
         }
+        while result.count < 42 { result.append(.empty) }
         return result
     }
 
@@ -529,19 +604,13 @@ struct ContentView: View {
     }
 
     private var timeSec: String {
-        Self.secFormatter.string(from: now)
+        let s = Calendar.current.component(.second, from: now)
+        return String(format: ":%02d", s)
     }
 
     private static let hmFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f
-    }()
-
-    private static let secFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "ss"
         f.locale = Locale(identifier: "en_US_POSIX")
         return f
     }()
@@ -593,18 +662,42 @@ struct ContentView: View {
         return c.date(from: comps) ?? date
     }
 
+    private static func monthID(for date: Date) -> Int {
+        let c = Calendar.current
+        return c.component(.year, from: date) * 12 + c.component(.month, from: date) - 1
+    }
+
+    private static func date(fromMonthID id: Int) -> Date {
+        let c = Calendar.current
+        let year = id / 12
+        let month = id % 12 + 1
+        return c.date(from: DateComponents(year: year, month: month, day: 1)) ?? Date()
+    }
+
+    private static let minMonthID = 1950 * 12
+    private static let maxMonthID = 2050 * 12 + 11
+    private static let allMonthIDs: [Int] = Array(minMonthID...maxMonthID)
+
     private func isSameDay(_ a: Date, _ b: Date) -> Bool {
         Calendar.current.isDate(a, inSameDayAs: b)
     }
 
-    private func shiftMonth(_ delta: Int) {
-        if let next = Calendar.current.date(byAdding: .month, value: delta, to: viewDate) {
-            viewDate = next
+    private func goMonth(_ delta: Int) {
+        let cur = Self.monthID(for: displayedMonth)
+        let target = min(max(cur + delta, Self.minMonthID), Self.maxMonthID)
+        scrollToMonth(target)
+    }
+
+    private func scrollToMonth(_ target: Int) {
+        visibleMonthID = target
+        displayedMonth = Self.date(fromMonthID: target)
+        withAnimation(.easeInOut(duration: 0.25)) {
+            scrollProxy?.scrollTo(target, anchor: .top)
         }
     }
 
     private func jumpToday() {
-        viewDate = Self.monthStart(of: Date())
         selectedDate = Calendar.current.startOfDay(for: Date())
+        scrollToMonth(Self.monthID(for: Date()))
     }
 }
