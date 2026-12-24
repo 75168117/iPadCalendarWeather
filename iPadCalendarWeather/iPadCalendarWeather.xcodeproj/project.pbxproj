@@ -48,6 +48,7 @@
 				A10000000000000000000018 /* Preview Content */,
 				A10000000000000000000003 /* Products */,
 			);
+			path = iPadCalendarWeather;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000003 /* Products */ = {
