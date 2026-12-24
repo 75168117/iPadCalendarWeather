@@ -98,6 +98,7 @@ struct ContentView: View {
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var scrollProxy: ScrollViewProxy?
     @State private var programmaticScroll = false
+    @State private var didInitialScroll = false
     @State private var showCitySheet = false
     @State private var citySearch = ""
     @State private var batteryLevel: Float = -1
@@ -415,13 +416,13 @@ struct ContentView: View {
 
     private func monthScroller(u: CGFloat) -> some View {
         GeometryReader { geo in
-            let titleH = u * 0.040
+            let titleH = u * 0.028
             let rowH = max((geo.size.height - titleH) / 6, u * 0.060)
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(spacing: 0) {
                         ForEach(Self.allMonthIDs, id: \.self) { mid in
-                            monthPage(id: mid, u: u, rowH: rowH)
+                            monthPage(id: mid, u: u, rowH: rowH, titleH: titleH)
                                 .id(mid)
                         }
                     }
@@ -442,32 +443,43 @@ struct ContentView: View {
                 }
                 .onAppear {
                     scrollProxy = proxy
-                    let target = Self.monthID(for: displayedMonth)
-                    DispatchQueue.main.async {
-                        proxy.scrollTo(target, anchor: .top)
+                    guard !didInitialScroll else { return }
+                    didInitialScroll = true
+                    let target = Self.monthID(for: Date())
+                    visibleMonthID = target
+                    displayedMonth = Self.date(fromMonthID: target)
+                    programmaticScroll = true
+                    // 等 ScrollView 完成首次布局后再定位到当前月，多次重试避免 LazyVStack 估算偏差
+                    for delay in [0.05, 0.25, 0.55] {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                            proxy.scrollTo(target, anchor: .top)
+                        }
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+                        programmaticScroll = false
+                        if visibleMonthID != target {
+                            visibleMonthID = target
+                            displayedMonth = Self.date(fromMonthID: target)
+                        }
                     }
                 }
             }
         }
     }
 
-    private func monthPage(id: Int, u: CGFloat, rowH: CGFloat) -> some View {
+    private func monthPage(id: Int, u: CGFloat, rowH: CGFloat, titleH: CGFloat) -> some View {
         let year = id / 12
         let month = id % 12 + 1
         let cs = Self.cachedCells(id)
         let rows = max(1, Int(ceil(Double(cs.count) / 7.0)))
         return VStack(spacing: 0) {
             Text("\(year)年\(month)月")
-                .font(.system(size: u * 0.015, weight: .medium))
+                .font(.system(size: u * 0.0145, weight: .medium))
                 .foregroundColor(.appMuted2)
-                .frame(height: u * 0.040)
+                .frame(height: titleH)
             gridView(cells: cs, rows: rows, rowH: rowH, u: u)
                 .frame(height: rowH * CGFloat(rows))
-            Rectangle()
-                .fill(Color.appLine.opacity(0.45))
-                .frame(height: 1)
-                .padding(.top, u * 0.005)
-                .padding(.bottom, u * 0.003)
+                .padding(.bottom, 1)
         }
         .background(
             GeometryReader { gp in
