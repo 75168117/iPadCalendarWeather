@@ -95,6 +95,7 @@ struct ContentView: View {
     @StateObject private var store = WeatherStore()
     @State private var displayedMonth = ContentView.monthStart(of: Date())
     @State private var visibleMonthID = ContentView.monthID(for: ContentView.monthStart(of: Date()))
+    @State private var today = Calendar.current.startOfDay(for: Date())
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var scrollProxy: ScrollViewProxy?
     @State private var programmaticScroll = false
@@ -102,6 +103,7 @@ struct ContentView: View {
     @State private var showCitySheet = false
     @State private var citySearch = ""
     @State private var batteryLevel: Float = -1
+    @State private var midnightTimer: Timer?
     @State private var locManager = CLLocationManager()
     @State private var locDelegate = LocationDelegate()
     @Environment(\.scenePhase) private var scenePhase
@@ -141,6 +143,7 @@ struct ContentView: View {
         .onAppear {
             UIDevice.current.isBatteryMonitoringEnabled = true
             batteryLevel = UIDevice.current.batteryLevel
+            scheduleMidnightRefresh()
             Task { await store.load() }
         }
         .onReceive(refreshTimer) { _ in
@@ -148,10 +151,18 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
-                if let t = store.lastUpdated, Date().timeIntervalSince(t) > 120 {
+                // 后台期间跨过零点或改了时区：回到前台先补一次日期切换检查
+                scheduleMidnightRefresh()
+                if Calendar.current.startOfDay(for: Date()) != today {
+                    handleDayChange()
+                } else if let t = store.lastUpdated, Date().timeIntervalSince(t) > 120 {
                     Task { await store.load() }
                 }
             }
+        }
+        .onDisappear {
+            midnightTimer?.invalidate()
+            midnightTimer = nil
         }
         .sheet(isPresented: $showCitySheet) { citySheet }
     }
@@ -534,7 +545,7 @@ struct ContentView: View {
                     let dayNum = cal.component(.day, from: date)
                     let weekday = cal.component(.weekday, from: date)
                     let isWeekend = (weekday == 1 || weekday == 7)
-                    let isToday = isSameDay(date, Date())
+                    let isToday = isSameDay(date, today)
                     let isSelected = isSameDay(date, selectedDate)
                     let numberRed = isWeekend || (info?.isFestive ?? false)
                     VStack(spacing: u * 0.004) {
@@ -722,6 +733,46 @@ struct ContentView: View {
 
     private func isSameDay(_ a: Date, _ b: Date) -> Bool {
         Calendar.current.isDate(a, inSameDayAs: b)
+    }
+
+    // MARK: - 跨零点自动刷新
+
+    /// 在下一个本地零点后 0.5 秒触发一次；每次触发后重新排下一次，兼容改时区/系统时间调整。
+    private func scheduleMidnightRefresh() {
+        midnightTimer?.invalidate()
+        let cal = Calendar.current
+        let now = Date()
+        guard let nextDay = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) else { return }
+        let delay = max(1.0, nextDay.timeIntervalSince(now) + 0.5)
+        midnightTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
+            DispatchQueue.main.async {
+                handleDayChange()
+            }
+        }
+    }
+
+    private func handleDayChange() {
+        let newToday = Calendar.current.startOfDay(for: Date())
+        let oldToday = today
+        guard newToday != oldToday else {
+            scheduleMidnightRefresh()
+            return
+        }
+        let wasFollowingToday = (selectedDate == oldToday)
+        today = newToday
+        // 用户没手动选过别的日期时，底部/标题的选中日期跟着进入新的一天
+        if wasFollowingToday {
+            selectedDate = newToday
+        }
+        // 若日历正停在原来的本月且已跨月，自动翻到新的当前月
+        let oldMonthID = Self.monthID(for: oldToday)
+        let newMonthID = Self.monthID(for: newToday)
+        if newMonthID != oldMonthID && visibleMonthID == oldMonthID {
+            scrollToMonth(newMonthID)
+        }
+        // 立刻拉一次天气，让「今天/明天/后天」的预报数据与新的日期一致
+        Task { await store.load() }
+        scheduleMidnightRefresh()
     }
 
     private func goMonth(_ delta: Int) {
