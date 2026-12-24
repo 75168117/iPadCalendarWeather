@@ -5,7 +5,7 @@ import CoreLocation
 // MARK: - 配色
 
 extension Color {
-    static let appBg       = Color(red: 0.914, green: 0.914, blue: 0.902)
+    static let appBg       = Color(red: 0.965, green: 0.965, blue: 0.957)
     static let appCard     = Color(red: 0.965, green: 0.965, blue: 0.957)
     static let appCardSoft = Color(red: 0.941, green: 0.941, blue: 0.929)
     static let appLine     = Color(red: 0.851, green: 0.851, blue: 0.835)
@@ -28,47 +28,61 @@ struct ContentView: View {
     @State private var viewDate = ContentView.monthStart(of: Date())
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var showCitySheet = false
+    @State private var citySearch = ""
     @State private var batteryLevel: Float = -1
     @State private var locManager = CLLocationManager()
     @State private var locDelegate = LocationDelegate()
+    @Environment(\.scenePhase) private var scenePhase
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let refreshTimer = Timer.publish(every: 300, on: .main, in: .common).autoconnect()
 
-    // MARK: - 主布局
+    // MARK: - 主布局（全屏铺满，无外边距）
 
     var body: some View {
         GeometryReader { geo in
             let u = min(geo.size.width, geo.size.height)
-            let landscape = geo.size.width >= geo.size.height * 1.05
-            ZStack {
-                Color.appBg.ignoresSafeArea()
-                Group {
-                    if landscape {
-                        HStack(spacing: 0) {
-                            leftPane(u: u)
-                            Rectangle().fill(Color.appLine).frame(width: 1)
-                            rightPane(u: u)
-                        }
-                    } else {
-                        VStack(spacing: 0) {
-                            leftPane(u: u)
-                            Rectangle().fill(Color.appLine).frame(height: 1)
-                            rightPane(u: u)
-                        }
+            let landscape = geo.size.width >= geo.size.height
+            Group {
+                if landscape {
+                    HStack(spacing: 0) {
+                        leftPane(u: u)
+                            .frame(width: geo.size.width * 0.30)
+                        Rectangle().fill(Color.appLine).frame(width: 1)
+                        rightPane(u: u)
+                            .frame(maxWidth: .infinity)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        leftPane(u: u)
+                            .frame(height: geo.size.height * 0.52)
+                        Rectangle().fill(Color.appLine).frame(height: 1)
+                        rightPane(u: u)
                     }
                 }
-                .padding(landscape ? u * 0.018 : u * 0.012)
-                .background(Color.appCard, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.appLine, lineWidth: 1))
-                .padding(landscape ? u * 0.018 : u * 0.012)
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .background(Color.appCard)
         }
+        .ignoresSafeArea()
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
         .onAppear {
             UIDevice.current.isBatteryMonitoringEnabled = true
             batteryLevel = UIDevice.current.batteryLevel
             Task { await store.load() }
         }
         .onReceive(timer) { now = $0 }
+        .onReceive(refreshTimer) { _ in
+            Task { await store.load() }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                if let t = store.lastUpdated, Date().timeIntervalSince(t) > 120 {
+                    Task { await store.load() }
+                }
+            }
+        }
         .sheet(isPresented: $showCitySheet) { citySheet }
     }
 
@@ -84,25 +98,34 @@ struct ContentView: View {
     }
 
     private func clockArea(u: CGFloat) -> some View {
-        HStack {
-            Text(timeString)
-                .font(.system(size: u * 0.175, weight: .ultraLight))
-                .monospacedDigit()
-                .tracking(-u * 0.006)
-                .foregroundColor(.appInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(timeHM)
+                    .font(.system(size: u * 0.110, weight: .ultraLight))
+                    .monospacedDigit()
+                    .tracking(-u * 0.004)
+                    .foregroundColor(.appInk)
+                    .lineLimit(1)
+                Text(timeSec)
+                    .font(.system(size: u * 0.038, weight: .light))
+                    .monospacedDigit()
+                    .foregroundColor(.appRed)
+                    .padding(.leading, u * 0.006)
+                    .lineLimit(1)
+            }
+            .minimumScaleFactor(0.7)
             Spacer(minLength: 0)
-        }
-        .padding(.horizontal, u * 0.028)
-        .frame(height: u * 0.265)
-        .overlay(alignment: .bottomTrailing) {
             Text(clockSub)
                 .font(.system(size: u * 0.014))
                 .foregroundColor(.appMuted)
-                .padding(.trailing, u * 0.028)
-                .padding(.bottom, u * 0.016)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .padding(.horizontal, u * 0.026)
+        .padding(.top, u * 0.020)
+        .padding(.bottom, u * 0.012)
+        .frame(height: u * 0.185)
     }
 
     private func weatherArea(u: CGFloat) -> some View {
@@ -112,7 +135,7 @@ struct ContentView: View {
                 Button { showCitySheet = true } label: {
                     HStack(spacing: u * 0.005) {
                         Image(systemName: "scope")
-                            .font(.system(size: u * 0.014))
+                            .font(.system(size: u * 0.013))
                             .foregroundColor(.appRed)
                         Text(store.city.name)
                             .foregroundColor(.appMuted2)
@@ -126,66 +149,68 @@ struct ContentView: View {
                 if let pm = store.weather.pm25 {
                     HStack(spacing: u * 0.004) {
                         Image(systemName: "dot.circle")
-                            .font(.system(size: u * 0.013))
+                            .font(.system(size: u * 0.012))
                             .foregroundColor(.appRed)
                         Text("PM2.5 \(pm)")
                             .foregroundColor(.appMuted)
                     }
-                    .font(.system(size: u * 0.013))
+                    .font(.system(size: u * 0.012))
+                    .lineLimit(1)
                 }
             }
-            .font(.system(size: u * 0.015))
-            .padding(.top, u * 0.012)
-            .padding(.bottom, u * 0.006)
+            .font(.system(size: u * 0.014))
+            .padding(.top, u * 0.010)
+            .padding(.bottom, u * 0.004)
 
             // 当前天气
             HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: u * 0.005) {
+                VStack(alignment: .leading, spacing: u * 0.004) {
                     HStack(alignment: .top, spacing: 0) {
                         Text("\(store.weather.temp)")
-                            .font(.system(size: u * 0.086, weight: .light))
+                            .font(.system(size: u * 0.076, weight: .light))
                             .foregroundColor(.appInk)
                         Text("°")
-                            .font(.system(size: u * 0.043, weight: .light))
+                            .font(.system(size: u * 0.038, weight: .light))
                             .foregroundColor(.appInk)
                             .padding(.top, u * 0.004)
                     }
                     Text("\(store.weather.condition) · \(store.weather.wind)\n实时天气 · 体感 \(store.weather.feel)°")
-                        .font(.system(size: u * 0.0135))
+                        .font(.system(size: u * 0.0125))
                         .foregroundColor(.appMuted)
-                        .lineSpacing(u * 0.004)
+                        .lineSpacing(u * 0.003)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 VStack(spacing: u * 0.003) {
                     WeatherGlyph(kind: store.weather.icon)
-                        .frame(width: u * 0.075, height: u * 0.075)
+                        .frame(width: u * 0.066, height: u * 0.066)
                     Text(store.weather.condition)
-                        .font(.system(size: u * 0.015))
+                        .font(.system(size: u * 0.014))
                         .foregroundColor(.appMuted2)
                 }
             }
-            .padding(.bottom, u * 0.010)
+            .padding(.bottom, u * 0.006)
 
             // 今天 / 明天 / 后天
             HStack(spacing: 0) {
                 ForEach(store.weather.days, id: \.name) { day in
-                    VStack(spacing: u * 0.006) {
+                    VStack(spacing: u * 0.004) {
                         Text(day.name)
-                            .font(.system(size: u * 0.015))
+                            .font(.system(size: u * 0.014))
                             .foregroundColor(.appMuted)
                         WeatherGlyph(kind: day.icon)
-                            .frame(width: u * 0.062, height: u * 0.062)
+                            .frame(width: u * 0.056, height: u * 0.056)
                         Text("\(day.low)°/\(day.high)°")
-                            .font(.system(size: u * 0.0135))
+                            .font(.system(size: u * 0.0125))
                             .foregroundColor(.appMuted2)
                         Text(day.text)
-                            .font(.system(size: u * 0.013))
+                            .font(.system(size: u * 0.012))
                             .foregroundColor(.appMuted)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .frame(maxHeight: .infinity)
+            .frame(minHeight: 0, maxHeight: .infinity)
             .overlay(
                 VStack(spacing: 0) {
                     Rectangle().fill(Color.appLine).frame(height: 1)
@@ -194,34 +219,43 @@ struct ContentView: View {
                 }
             )
 
-            // 体感温度 + 湿度
-            HStack(spacing: u * 0.020) {
+            // 实况：体感温度 + 湿度 + 更新时间
+            HStack(spacing: u * 0.015) {
                 Text("实况")
-                    .font(.system(size: u * 0.013))
+                    .font(.system(size: u * 0.0115, weight: .medium))
                     .foregroundColor(.white)
                     .rotationEffect(.degrees(90))
-                    .frame(width: u * 0.024, height: u * 0.050)
+                    .frame(width: u * 0.020, height: u * 0.046)
                     .background(Color.appRed, in: RoundedRectangle(cornerRadius: 4))
-                HStack(spacing: u * 0.004) {
+                HStack(spacing: u * 0.003) {
                     Image(systemName: "thermometer")
-                        .font(.system(size: u * 0.022))
+                        .font(.system(size: u * 0.019))
                         .foregroundColor(.appRed)
                     Text("\(store.weather.feel)°")
-                        .font(.system(size: u * 0.028))
+                        .font(.system(size: u * 0.025))
                         .foregroundColor(.appInk)
                 }
-                HStack(spacing: u * 0.004) {
+                .fixedSize()
+                HStack(spacing: u * 0.003) {
                     Image(systemName: "drop.fill")
-                        .font(.system(size: u * 0.020))
+                        .font(.system(size: u * 0.017))
                         .foregroundColor(.appRed)
                     Text("\(store.weather.humidity)%")
-                        .font(.system(size: u * 0.028))
+                        .font(.system(size: u * 0.025))
                         .foregroundColor(.appInk)
                 }
+                .fixedSize()
+                Spacer(minLength: 0)
+                Text(updateText)
+                    .font(.system(size: u * 0.011))
+                    .foregroundColor(.appMuted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
-            .padding(.vertical, u * 0.012)
+            .padding(.top, u * 0.006)
+            .frame(height: u * 0.060)
         }
-        .padding(.horizontal, u * 0.028)
+        .padding(.horizontal, u * 0.026)
     }
 
     private func tickerBar(u: CGFloat) -> some View {
@@ -233,16 +267,17 @@ struct ContentView: View {
                 .padding(.vertical, u * 0.002)
                 .background(Color.appRed, in: RoundedRectangle(cornerRadius: 3))
             Text(tickerString)
-                .font(.system(size: u * 0.013))
+                .font(.system(size: u * 0.0125))
                 .foregroundColor(.appMuted)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             Text(selectedInfo?.weekdayEN ?? "")
-                .font(.system(size: u * 0.012))
+                .font(.system(size: u * 0.0115))
                 .foregroundColor(.appMuted2)
         }
-        .padding(.horizontal, u * 0.028)
-        .frame(height: u * 0.048)
+        .padding(.horizontal, u * 0.026)
+        .frame(height: u * 0.046)
         .background(Color.appCardSoft)
         .overlay(Rectangle().fill(Color.appLine).frame(height: 1), alignment: .top)
     }
@@ -277,13 +312,14 @@ struct ContentView: View {
                     }
                 }
             }
-            .padding(.bottom, u * 0.016)
+            .padding(.bottom, u * 0.014)
 
             weekBar(u: u)
             calendarGrid(u: u)
         }
         .padding(.horizontal, u * 0.028)
         .padding(.top, u * 0.018)
+        .padding(.bottom, u * 0.012)
     }
 
     private func navButton(_ title: String, u: CGFloat, action: @escaping () -> Void) -> some View {
@@ -317,11 +353,11 @@ struct ContentView: View {
     private func weekBar(u: CGFloat) -> some View {
         HStack(spacing: 0) {
             ForEach(0..<7, id: \.self) { idx in
-                Text(["一","二","三","四","五","六","日"][idx])
+                Text(["一", "二", "三", "四", "五", "六", "日"][idx])
                     .font(.system(size: u * 0.016))
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: u * 0.042)
+                    .frame(height: u * 0.040)
                     .background(idx >= 5 ? Color.appRed : Color.appDarkPill)
             }
         }
@@ -366,11 +402,11 @@ struct ContentView: View {
                     let numberRed = isWeekend || (info?.isFestive ?? false)
                     VStack(spacing: u * 0.004) {
                         Text("\(dayNum)")
-                            .font(.system(size: u * 0.030, weight: .medium))
+                            .font(.system(size: u * 0.031, weight: .medium))
                             .monospacedDigit()
                             .foregroundColor(numberRed ? .appRed : .appInk)
                         Text(info?.label ?? "")
-                            .font(.system(size: u * 0.013))
+                            .font(.system(size: u * 0.0135))
                             .foregroundColor((info?.isFestive ?? false) ? .appRed : .appMuted)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -397,7 +433,17 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 城市选择
+    // MARK: - 城市选择（全国城市 + 搜索 + 定位反查城市名）
+
+    private var filteredGroups: [CityGroup] {
+        let kw = citySearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty else { return cityGroups }
+        return cityGroups.compactMap { group in
+            if group.province.contains(kw) { return group }
+            let matched = group.cities.filter { $0.name.contains(kw) }
+            return matched.isEmpty ? nil : CityGroup(province: group.province, cities: matched)
+        }
+    }
 
     private var citySheet: some View {
         NavigationStack {
@@ -406,40 +452,48 @@ struct ContentView: View {
                     Button {
                         locateMe()
                     } label: {
-                        Label("定位当前位置", systemImage: "location")
+                        Label("定位当前位置", systemImage: "location.fill")
                             .foregroundColor(.appRed)
                     }
                 }
-                Section("选择城市") {
-                    ForEach(presetCities) { city in
-                        Button {
-                            store.selectCity(city)
-                            showCitySheet = false
-                        } label: {
-                            HStack {
-                                Text(city.name).foregroundColor(.appInk)
-                                Spacer()
-                                if city == store.city {
-                                    Image(systemName: "checkmark").foregroundColor(.appRed)
+                ForEach(filteredGroups) { group in
+                    Section(group.province) {
+                        ForEach(group.cities) { city in
+                            Button {
+                                store.selectCity(city)
+                                showCitySheet = false
+                            } label: {
+                                HStack {
+                                    Text(city.name).foregroundColor(.appInk)
+                                    Spacer()
+                                    if city.name == store.city.name {
+                                        Image(systemName: "checkmark").foregroundColor(.appRed)
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            .navigationTitle("切换城市")
+            .searchable(text: $citySearch,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "搜索城市或省份")
+            .navigationTitle("选择城市")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { showCitySheet = false }
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 
     private func locateMe() {
         locDelegate.onLocation = { loc in
-            let city = City(name: "我的位置",
+            let name = CityLocator.nearest(lat: loc.coordinate.latitude,
+                                           lon: loc.coordinate.longitude)?.name ?? "未知位置"
+            let city = City(name: name,
                             lat: loc.coordinate.latitude,
                             lon: loc.coordinate.longitude)
             store.selectCity(city)
@@ -470,16 +524,39 @@ struct ContentView: View {
 
     private var selectedInfo: LunarInfo? { LunarCalendar.info(for: selectedDate) }
 
-    private var timeString: String {
-        Self.timeFormatter.string(from: now)
+    private var timeHM: String {
+        Self.hmFormatter.string(from: now)
     }
 
-    private static let timeFormatter: DateFormatter = {
+    private var timeSec: String {
+        Self.secFormatter.string(from: now)
+    }
+
+    private static let hmFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
         f.locale = Locale(identifier: "en_US_POSIX")
         return f
     }()
+
+    private static let secFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "ss"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f
+    }()
+
+    private static let updateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f
+    }()
+
+    private var updateText: String {
+        guard let t = store.lastUpdated else { return "示例数据" }
+        return "更新 \(Self.updateFormatter.string(from: t))"
+    }
 
     private var clockSub: String {
         let c = Calendar.current
