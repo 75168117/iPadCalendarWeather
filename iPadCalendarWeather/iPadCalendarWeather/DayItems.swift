@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import UserNotifications
 
 // MARK: - 模型
@@ -571,11 +572,15 @@ final class DayItemsStore: ObservableObject {
         let key = dateKey ?? activeDateKey
         let original = url.lastPathComponent
         guard !original.isEmpty else { return nil }
-        let ext = (original as NSString).pathExtension.lowercased()
+        // 微信等转发的图片/文件常常没有后缀，或名字都是同一串临时名：
+        // 先根据内容特征码（必要时再看系统类型）补出真实后缀，再生成不重名的友好标题
+        let ext = Self.resolveExtension(for: url)
+        let title = uniqueFileTitle(rawName: original, ext: ext, dateKey: key, source: source)
         let id = UUID()
         let storedName = id.uuidString + (ext.isEmpty ? "" : "." + ext)
         let dest = filesDir.appendingPathComponent(storedName)
         do {
+            if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
             try fm.copyItem(at: url, to: dest)
         } catch {
             return nil
@@ -584,7 +589,7 @@ final class DayItemsStore: ObservableObject {
         let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
         let file = DayFile(id: id,
                            dateKey: key,
-                           title: original,
+                           title: title,
                            fileName: storedName,
                            ext: ext,
                            byteSize: size,
@@ -594,6 +599,85 @@ final class DayItemsStore: ObservableObject {
         lastImportedFileID = id
         save()
         return file
+    }
+
+    /// 推断文件后缀：优先原文件名 → 内容特征码 → 系统 UTType
+    static func resolveExtension(for url: URL) -> String {
+        let nameExt = (url.lastPathComponent as NSString).pathExtension
+        if !nameExt.isEmpty { return nameExt.lowercased() }
+        if let sniffed = sniffExtension(of: url) { return sniffed }
+        if let values = try? url.resourceValues(forKeys: [.contentTypeKey]),
+           let type = values.contentType,
+           type != .item, type != .data,
+           let ext = type.preferredFilenameExtension, !ext.isEmpty {
+            return ext.lowercased()
+        }
+        return ""
+    }
+
+    /// 读取文件头几十个字节判断常见格式（主要解决微信传图没有扩展名的问题）
+    static func sniffExtension(of url: URL) -> String? {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? fh.close() }
+        guard let data = try? fh.read(upToCount: 64), data.count >= 12 else { return nil }
+        let b = [UInt8](data)
+        if b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF { return "jpg" }
+        if b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47 { return "png" }
+        if b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 { return "gif" }
+        if b[0] == 0x25 && b[1] == 0x50 && b[2] == 0x44 && b[3] == 0x46 { return "pdf" }
+        if b[0] == 0x42 && b[1] == 0x4D { return "bmp" }
+        if (b[0] == 0x49 && b[1] == 0x49 && b[2] == 0x2A) || (b[0] == 0x4D && b[1] == 0x4D && b[2] == 0x2A) { return "tif" }
+        if b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50 { return "webp" }
+        if b[4] == 0x66 && b[5] == 0x74 && b[6] == 0x79 && b[7] == 0x70 {
+            let brand = String(bytes: b[8..<12], encoding: .ascii) ?? ""
+            if brand.hasPrefix("heic") || brand.hasPrefix("heix") || brand.hasPrefix("mif1") || brand.hasPrefix("msf1") { return "heic" }
+            if brand == "avif" || brand == "avis" { return "avif" }
+            if brand.hasPrefix("qt") { return "mov" }
+            return "mp4"
+        }
+        if b[0] == 0x50 && b[1] == 0x4B { return "zip" }
+        return nil
+    }
+
+    static func isImageExtension(_ ext: String) -> Bool {
+        switch ext.lowercased() {
+        case "jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tif", "tiff", "avif":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// 生成该日期下不重名的文件标题：微信转发的文件常常都叫同一串临时名，这里改成「图片 1」「文件 1」这类可读名字
+    private func uniqueFileTitle(rawName: String, ext: String, dateKey: String, source: DayFileSource) -> String {
+        let base = (rawName as NSString).deletingPathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = base.lowercased()
+        let genericNames: Set<String> = ["", "file", "tmp", "temp", "image", "img", "photo", "pic", "picture",
+                                         "wxfile", "wechat", "weixin", "unknown", "blob", "content",
+                                         "download", "attachment", "data"]
+        let asciiOnly = base.allSatisfy { ch in
+            ch.unicodeScalars.allSatisfy { $0.isASCII } && (ch.isLetter || ch.isNumber || ch == "-" || ch == "_")
+        }
+        let looksRandom = asciiOnly && base.count >= 16 && base.contains(where: { $0.isNumber })
+        let looksTemp = lower.hasPrefix("tmp_") || lower.hasPrefix("tmp-") || lower.hasPrefix("wx_camera")
+        let generic = genericNames.contains(lower) || looksRandom || looksTemp
+        let suffix = ext.isEmpty ? "" : "." + ext
+        let existing = Set(files.filter { $0.dateKey == dateKey }.map { $0.title })
+        if generic {
+            let prefix: String
+            if Self.isImageExtension(ext) {
+                prefix = source == .wechat ? "微信图片" : "图片"
+            } else {
+                prefix = source == .wechat ? "微信文件" : "文件"
+            }
+            var n = 1
+            while existing.contains("\(prefix) \(n)\(suffix)") { n += 1 }
+            return "\(prefix) \(n)\(suffix)"
+        }
+        if !existing.contains(base + suffix) { return base + suffix }
+        var n = 2
+        while existing.contains("\(base) (\(n))\(suffix)") { n += 1 }
+        return "\(base) (\(n))\(suffix)"
     }
 
     /// 处理「用其他应用打开 / 分享到日历助手」传入的文件 URL

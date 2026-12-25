@@ -428,5 +428,7 @@ struct FilePreviewSheet: View {
         }
         .background(DayTheme.bg.ignoresSafeArea())
         .preferredColorScheme(.light)
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
     }
 }

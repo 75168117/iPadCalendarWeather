@@ -102,6 +102,8 @@ struct ContentView: View {
     @ObservedObject private var ringer = AlarmRinger.shared
     @State private var displayedMonth = ContentView.monthStart(of: Date())
     @State private var visibleMonthID = ContentView.monthID(for: ContentView.monthStart(of: Date()))
+    /// 用户正在停留的月份（用于从后台返回前台后把日历重新锚定回来）
+    @State private var anchorMonthID: Int?
     @State private var today = Calendar.current.startOfDay(for: Date())
     @State private var alarmNow = Date()
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
@@ -197,6 +199,8 @@ struct ContentView: View {
                 DayItemsStore.shared.refreshSchedulesOnForeground()
                 AlarmRinger.shared.startMonitor()
                 alarmNow = Date()
+                // 回到前台时重新定位到离开前停留的月份，避免日历被滚回 1950 年 1 月
+                restoreMonthAnchor()
                 if Calendar.current.startOfDay(for: Date()) != today {
                     handleDayChange()
                 } else if let t = store.lastUpdated, Date().timeIntervalSince(t) > 120 {
@@ -570,7 +574,9 @@ struct ContentView: View {
                     proxy.scrollTo(target, anchor: .top)
                 }
                 .onPreferenceChange(VisibleMonthKey.self) { dict in
-                    if programmaticScroll { return }
+                    // 退到后台/返回前台的过程中系统会重排布局并上报无效坐标，
+                    // 此时忽略，避免显示的月份被改成 1950 年 1 月
+                    guard scenePhase == .active, !programmaticScroll else { return }
                     let topIds = dict.filter { $0.value <= 1 }
                     let best: Int?
                     if let b = topIds.max(by: { $0.value < $1.value }) {
@@ -578,7 +584,9 @@ struct ContentView: View {
                     } else {
                         best = dict.min(by: { abs($0.value) < abs($1.value) })?.key
                     }
-                    guard let id = best, id != visibleMonthID else { return }
+                    guard let id = best, id >= Self.minMonthID, id <= Self.maxMonthID else { return }
+                    anchorMonthID = id
+                    guard id != visibleMonthID else { return }
                     visibleMonthID = id
                     displayedMonth = Self.date(fromMonthID: id)
                 }
@@ -587,6 +595,7 @@ struct ContentView: View {
                     guard !didInitialScroll else { return }
                     didInitialScroll = true
                     let target = Self.monthID(for: Date())
+                    anchorMonthID = target
                     visibleMonthID = target
                     displayedMonth = Self.date(fromMonthID: target)
                     programmaticScroll = true
@@ -955,6 +964,7 @@ struct ContentView: View {
 
     private func scrollToMonth(_ target: Int) {
         programmaticScroll = true
+        anchorMonthID = target
         visibleMonthID = target
         displayedMonth = Self.date(fromMonthID: target)
         withAnimation(.easeOut(duration: 0.16)) {
@@ -962,6 +972,33 @@ struct ContentView: View {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             programmaticScroll = false
+        }
+    }
+
+    /// 回到前台时把日历重新锚定到离开前停留的月份。
+    /// 后台期间 SwiftUI 的惰性月份列表可能被系统滚回顶部（1950 年 1 月），多次重试确保贴回原位。
+    private func restoreMonthAnchor() {
+        guard didInitialScroll, calendarReady else { return }
+        var target = anchorMonthID ?? visibleMonthID
+        if target < Self.minMonthID || target > Self.maxMonthID {
+            target = Self.monthID(for: Date())
+        }
+        anchorMonthID = target
+        programmaticScroll = true
+        visibleMonthID = target
+        displayedMonth = Self.date(fromMonthID: target)
+        let proxy = scrollProxy
+        for delay in [0.05, 0.25, 0.55] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                proxy?.scrollTo(target, anchor: .top)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            programmaticScroll = false
+            if visibleMonthID != target {
+                visibleMonthID = target
+                displayedMonth = Self.date(fromMonthID: target)
+            }
         }
     }
 

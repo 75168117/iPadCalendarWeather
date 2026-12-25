@@ -84,7 +84,7 @@ struct DayDetailView: View {
                 DayToast(text: t)
             }
         }
-        .sheet(item: $previewFile) { file in
+        .fullScreenCover(item: $previewFile) { file in
             FilePreviewSheet(file: file, url: items.fileURL(file))
         }
         .animation(.easeInOut(duration: 0.16), value: page)

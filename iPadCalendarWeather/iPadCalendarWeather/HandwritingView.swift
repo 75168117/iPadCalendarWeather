@@ -138,36 +138,38 @@ struct HandwritingView: View {
     var body: some View {
         VStack(spacing: 0) {
             DayNavBar(title: existing == nil ? "手写" : "编辑手写", backTitle: "返回", onBack: onBack) {
-                Button {
-                    promptSave()
-                } label: {
-                    Text("保存")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(DayTheme.blue)
-                        .padding(.vertical, 6)
-                        .padding(.leading, 6)
+                HStack(spacing: 10) {
+                    // 原底部提示挪到右上角（保存按钮左侧）
+                    Text("保存后可随时点开再次编辑 · 手写内容与当天日期绑定")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(DayTheme.text3)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Button {
+                        promptSave()
+                    } label: {
+                        Text("保存")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(DayTheme.blue)
+                            .padding(.vertical, 6)
+                            .padding(.leading, 6)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
             toolbar
                 .padding(.horizontal, 20)
                 .padding(.top, 4)
-                .padding(.bottom, 6)
+                .padding(.bottom, 8)
+            // 手写纸面铺满剩余区域：左右到屏幕两端，下方到屏幕底边
             GeometryReader { geo in
-                let maxW = max(160, geo.size.width - 40)
-                let maxH = max(120, geo.size.height - 14)
-                let scale = max(0.4, min(maxW / canvasSize.width, maxH / canvasSize.height))
-                ZStack {
-                    paper(scale: scale)
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
+                let w = max(160, geo.size.width)
+                let h = max(120, geo.size.height)
+                paper(scaleX: w / canvasSize.width, scaleY: h / canvasSize.height)
+                    .frame(width: w, height: h)
             }
-            Text("保存后可随时点开再次编辑 · 手写内容与当天日期绑定")
-                .font(.system(size: 12))
-                .foregroundColor(DayTheme.text3)
-                .padding(.top, 6)
-                .padding(.bottom, 12)
         }
+        .ignoresSafeArea(edges: .bottom)
         .onAppear { loadIfNeeded() }
         .alert("保存手写文件", isPresented: $showNamePrompt) {
             TextField("文件名", text: $draftName)
@@ -237,28 +239,34 @@ struct HandwritingView: View {
 
     // MARK: 纸面（逻辑画布 480x360，按可用空间等比缩放，保证笔迹坐标始终一致）
 
-    private func paper(scale: CGFloat) -> some View {
+    /// 逻辑画布固定 480x360（保证再次打开时笔迹坐标一致），
+    /// 显示时按可用空间横向/纵向铺满（等比或非等比缩放都只影响显示，不影响落笔坐标）
+    private func paper(scaleX: CGFloat, scaleY: CGFloat) -> some View {
         ZStack {
-            HandwritingCanvas(drawing: $drawing,
-                              tool: tool,
-                              color: penColors[min(max(colorIndex, 0), penColors.count - 1)],
-                              lineWidth: penWidth,
-                              onReady: { view in canvasRef = view })
-                .frame(width: canvasSize.width, height: canvasSize.height)
-            DotPatternView()
-                .frame(width: canvasSize.width, height: canvasSize.height)
-                .allowsHitTesting(false)
+            Color(red: 0.973, green: 0.965, blue: 0.941)
+            ZStack {
+                HandwritingCanvas(drawing: $drawing,
+                                  tool: tool,
+                                  color: penColors[min(max(colorIndex, 0), penColors.count - 1)],
+                                  lineWidth: penWidth,
+                                  onReady: { view in canvasRef = view })
+                    .frame(width: canvasSize.width, height: canvasSize.height)
+                DotPatternView()
+                    .frame(width: canvasSize.width, height: canvasSize.height)
+                    .allowsHitTesting(false)
+            }
+            .frame(width: canvasSize.width, height: canvasSize.height)
+            .scaleEffect(x: scaleX, y: scaleY)
         }
-        .frame(width: canvasSize.width, height: canvasSize.height)
-        .scaleEffect(scale)
-        .frame(width: canvasSize.width * scale, height: canvasSize.height * scale)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .frame(width: canvasSize.width * scaleX, height: canvasSize.height * scaleY)
+        .clipped()
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(Color.black.opacity(0.16), lineWidth: 1)
-                .allowsHitTesting(false)
+            Rectangle()
+                .fill(Color.black.opacity(0.12))
+                .frame(height: 1)
+                .allowsHitTesting(false),
+            alignment: .top
         )
-        .shadow(color: .black.opacity(0.16), radius: 14, y: 8)
     }
 
     // MARK: 读写
