@@ -132,6 +132,9 @@ struct DayListView: View {
     @State private var scrollProxy: ScrollViewProxy?
     @State private var renameTarget: DayFile?
     @State private var renameDraft = ""
+    /// 待分享的手写文件（弹出选择：图片 / 文档）以及已生成好的分享内容
+    @State private var shareDialogNote: DayNote?
+    @State private var shareItems: ShareItems?
 
     private let wechatGreen = Color(red: 0.027, green: 0.757, blue: 0.376)
     private let wechatInk = Color(red: 0.024, green: 0.478, blue: 0.259)
@@ -192,6 +195,33 @@ struct DayListView: View {
             if let target = renameTarget {
                 Text(target.ext.isEmpty ? "给文件起个新名字。" : "给文件起个新名字，格式保持为 .\(target.ext)。")
             }
+        }
+        .confirmationDialog("分享手写文件",
+                            isPresented: Binding(get: { shareDialogNote != nil },
+                                                 set: { if !$0 { shareDialogNote = nil } }),
+                            titleVisibility: .visible) {
+            if let note = shareDialogNote {
+                Button("以图片分享（PNG）") {
+                    shareDialogNote = nil
+                    if let url = NoteExporter.writePNG(note: note) {
+                        shareItems = ShareItems(items: [url])
+                    }
+                }
+                Button("以文档分享（PDF）") {
+                    shareDialogNote = nil
+                    if let url = NoteExporter.writePDF(note: note) {
+                        shareItems = ShareItems(items: [url])
+                    }
+                }
+            }
+            Button("取消", role: .cancel) { shareDialogNote = nil }
+        } message: {
+            if let note = shareDialogNote {
+                Text("「\(note.title)」导出后在系统分享面板里选择微信，即可发送给朋友或文件传输助手。")
+            }
+        }
+        .sheet(item: $shareItems) { payload in
+            ShareSheet(items: payload.items)
         }
     }
 
@@ -599,6 +629,17 @@ struct DayListView: View {
             }
             Spacer(minLength: 8)
             Button {
+                shareDialogNote = note
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(DayTheme.blue)
+                    .frame(width: 32, height: 30)
+                    .background(DayTheme.blue.opacity(0.08), in: Capsule())
+                    .overlay(Capsule().stroke(DayTheme.blue.opacity(0.28), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            Button {
                 onOpen(.handwriting(note))
             } label: {
                 Text("编辑")
@@ -616,6 +657,20 @@ struct DayListView: View {
         .contentShape(Rectangle())
         .onTapGesture { onOpen(.handwriting(note)) }
         .contextMenu {
+            Button {
+                if let url = NoteExporter.writePNG(note: note) {
+                    shareItems = ShareItems(items: [url])
+                }
+            } label: {
+                Label("分享为图片（PNG）", systemImage: "photo")
+            }
+            Button {
+                if let url = NoteExporter.writePDF(note: note) {
+                    shareItems = ShareItems(items: [url])
+                }
+            } label: {
+                Label("分享为文档（PDF）", systemImage: "doc.richtext")
+            }
             Button(role: .destructive) {
                 items.deleteNote(note)
             } label: {

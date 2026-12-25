@@ -22,11 +22,83 @@ final class HoldPanGestureRecognizer: UILongPressGestureRecognizer {
     }
 }
 
+// MARK: - 笔的类型（圆珠笔 / 钢笔 / 铅笔 / 毛笔），每种有默认粗细，可各自调节
+
+enum PenType: String, CaseIterable, Identifiable {
+    case ballpoint
+    case fountain
+    case pencil
+    case brush
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .ballpoint: return "圆珠笔"
+        case .fountain:  return "钢笔"
+        case .pencil:    return "铅笔"
+        case .brush:     return "毛笔"
+        }
+    }
+
+    /// 对应的 PencilKit 笔尖类型
+    var inkType: PKInkingTool.InkType {
+        switch self {
+        case .ballpoint: return .pen
+        case .fountain:
+            if #available(iOS 17.0, *) { return .fountainPen }
+            return .pen
+        case .pencil: return .pencil
+        case .brush:  return .marker
+        }
+    }
+
+    /// 默认粗细（毫米）
+    var defaultWidthMM: CGFloat {
+        switch self {
+        case .ballpoint: return 0.6
+        case .fountain:  return 0.9
+        case .pencil:    return 1.0
+        case .brush:     return 3.2
+        }
+    }
+
+    var minWidthMM: CGFloat {
+        switch self {
+        case .ballpoint: return 0.3
+        case .fountain:  return 0.4
+        case .pencil:    return 0.5
+        case .brush:     return 1.5
+        }
+    }
+
+    var maxWidthMM: CGFloat {
+        switch self {
+        case .ballpoint: return 1.6
+        case .fountain:  return 2.6
+        case .pencil:    return 2.6
+        case .brush:     return 8.0
+        }
+    }
+
+    static func widthKey(_ type: PenType) -> String { "hw.penWidth." + type.rawValue }
+
+    static let penTypeKey = "hw.penType"
+
+    /// 上次调节过的粗细（未调节过用默认值），限制在各自范围内
+    static func storedWidthMM(_ type: PenType) -> CGFloat {
+        let v = UserDefaults.standard.double(forKey: widthKey(type))
+        guard v > 0 else { return type.defaultWidthMM }
+        return min(max(CGFloat(v), type.minWidthMM), type.maxWidthMM)
+    }
+}
+
 // MARK: - PencilKit 画布封装（逻辑坐标宽度固定 480，高度按纸张比例计算，保证再次打开时笔迹位置一致）
 
 struct HandwritingCanvas: UIViewRepresentable {
     @Binding var drawing: PKDrawing
     let tool: CanvasTool
+    let inkType: PKInkingTool.InkType
     let color: UIColor
     let lineWidth: CGFloat
     let isDrawingEnabled: Bool
@@ -104,7 +176,7 @@ struct HandwritingCanvas: UIViewRepresentable {
 
     private var signature: String {
         switch tool {
-        case .pen:    return "pen-\(color.hashValue)-\(lineWidth)"
+        case .pen:    return "pen-\(String(describing: inkType))-\(color.hashValue)-\(lineWidth)"
         case .eraser: return "eraser"
         case .pan:    return "pan"
         }
@@ -113,7 +185,7 @@ struct HandwritingCanvas: UIViewRepresentable {
     private func makeTool() -> PKTool {
         switch tool {
         case .pen, .pan:
-            return PKInkingTool(.pen, color: color, width: lineWidth)
+            return PKInkingTool(inkType, color: color, width: lineWidth)
         case .eraser:
             return PKEraserTool(.vector)
         }
@@ -457,6 +529,10 @@ struct HandwritingView: View {
     @State private var loaded = false
     @State private var tool: CanvasTool = .pan
     @State private var colorIndex = 0
+    /// 当前笔的类型（圆珠笔 / 钢笔 / 铅笔 / 毛笔），记住上次选择
+    @State private var penType: PenType = .ballpoint
+    /// 每种笔各自调节后的粗细（毫米），未调节时用该笔的默认值
+    @State private var penWidths: [String: CGFloat] = [:]
     @State private var canvasRef: PKCanvasView?
     @State private var showNamePrompt = false
     @State private var draftName = ""
@@ -477,9 +553,21 @@ struct HandwritingView: View {
     private var canvasSize: CGSize {
         CGSize(width: logicalWidth, height: logicalWidth * paperHeightMM / paperWidthMM)
     }
-    /// 笔迹实际粗细约 0.85mm（换算成逻辑坐标）
+    /// 当前笔型调节后的粗细（毫米）
+    private var currentPenWidthMM: CGFloat {
+        penWidths[penType.rawValue] ?? PenType.storedWidthMM(penType)
+    }
+    /// 笔迹粗细按纸张毫米换算成逻辑坐标（不同纸张宽度下实际物理粗细一致）
     private var penWidth: CGFloat {
-        logicalWidth * (0.85 / paperWidthMM)
+        logicalWidth * (currentPenWidthMM / paperWidthMM)
+    }
+    private var penWidthBinding: Binding<CGFloat> {
+        Binding(get: { currentPenWidthMM },
+                set: { newValue in
+                    let clamped = min(max(newValue, penType.minWidthMM), penType.maxWidthMM)
+                    penWidths[penType.rawValue] = clamped
+                    UserDefaults.standard.set(Double(clamped), forKey: PenType.widthKey(penType))
+                })
     }
     /// 手写区域外圈再留 10mm 空白，拖动时看到空白与外框就知道到了纸张边缘
     private var marginLogical: CGFloat { logicalWidth * (10.0 / paperWidthMM) }
@@ -514,7 +602,6 @@ struct HandwritingView: View {
         }
         return "长按画布不动可拖动页面 · 再点一次「笔」/「橡皮」回到拖动"
     }
-
     /// 本机屏幕物理像素密度（用于把毫米换算成屏幕上的真实尺寸）
     private static var screenPPI: CGFloat {
         var info = utsname()
@@ -599,7 +686,10 @@ struct HandwritingView: View {
             }
         }
         .ignoresSafeArea(edges: .bottom)
-        .onAppear { loadIfNeeded() }
+        .onAppear {
+            loadPenPrefs()
+            loadIfNeeded()
+        }
         .sheet(isPresented: $showSizeSheet) {
             CanvasSizeSheet(currentWidth: paperWidthMM,
                             currentHeight: paperHeightMM,
@@ -619,43 +709,86 @@ struct HandwritingView: View {
     // MARK: 工具栏
 
     private var toolbar: some View {
-        HStack(spacing: 8) {
-            // 默认即为拖动模式；再点一次已选中的「笔」/「橡皮」回到拖动
-            toolButton("笔", active: tool == .pen) { tool = (tool == .pen ? .pan : .pen) }
-            toolButton("橡皮", active: tool == .eraser) { tool = (tool == .eraser ? .pan : .eraser) }
-            toolbarDivider
-            ForEach(Array(penColors.enumerated()), id: \.offset) { idx, c in
-                Button {
-                    colorIndex = idx
-                    tool = .pen
-                } label: {
-                    Circle()
-                        .fill(Color(uiColor: c))
-                        .frame(width: 22, height: 22)
-                        .overlay(
-                            Circle().stroke(tool == .pen && colorIndex == idx
-                                            ? Color(red: 0.114, green: 0.114, blue: 0.114).opacity(0.85)
-                                            : Color.black.opacity(0.16),
-                                            lineWidth: 2)
-                        )
+        VStack(spacing: 8) {
+            // 第一行：笔 / 橡皮 · 笔型（圆珠笔 / 钢笔 / 铅笔 / 毛笔）· 粗细调节 · 撤销 / 清空
+            HStack(spacing: 8) {
+                // 默认即为拖动模式；再点一次已选中的「笔」/「橡皮」回到拖动
+                toolButton("笔", active: tool == .pen) { tool = (tool == .pen ? .pan : .pen) }
+                toolButton("橡皮", active: tool == .eraser) { tool = (tool == .eraser ? .pan : .eraser) }
+                toolbarDivider
+                ForEach(PenType.allCases) { type in
+                    toolButton(type.title, active: tool == .pen && penType == type) {
+                        selectPenType(type)
+                    }
                 }
-                .buttonStyle(.plain)
+                toolbarDivider
+                HStack(spacing: 6) {
+                    Text("粗细")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(DayTheme.text2)
+                    Slider(value: penWidthBinding,
+                           in: penType.minWidthMM...penType.maxWidthMM,
+                           step: 0.1)
+                        .frame(width: 118)
+                        .tint(DayTheme.purple)
+                    Text(String(format: "%.1fmm", currentPenWidthMM))
+                        .font(.system(size: 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundColor(DayTheme.text2)
+                        .frame(width: 50, alignment: .leading)
+                }
+                Spacer(minLength: 0)
+                toolButton("撤销", active: false) {
+                    canvasRef?.undoManager?.undo()
+                }
+                toolButton("清空", active: false) {
+                    clearCanvas()
+                }
             }
-            toolbarDivider
-            toolButton("撤销", active: false) {
-                canvasRef?.undoManager?.undo()
+            // 第二行：颜色 · 画布尺寸 / 画布格式
+            HStack(spacing: 8) {
+                ForEach(Array(penColors.enumerated()), id: \.offset) { idx, c in
+                    Button {
+                        colorIndex = idx
+                        tool = .pen
+                    } label: {
+                        Circle()
+                            .fill(Color(uiColor: c))
+                            .frame(width: 22, height: 22)
+                            .overlay(
+                                Circle().stroke(tool == .pen && colorIndex == idx
+                                                ? Color(red: 0.114, green: 0.114, blue: 0.114).opacity(0.85)
+                                                : Color.black.opacity(0.16),
+                                                lineWidth: 2)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+                toolbarDivider
+                toolButton("画布 \(PaperSizes.label(for: paperWidthMM, height: paperHeightMM))", active: false) {
+                    showSizeSheet = true
+                }
+                toolButton("格式 \(paperFormat.title)", active: false) {
+                    showSizeSheet = true
+                }
+                Spacer(minLength: 0)
             }
-            toolButton("清空", active: false) {
-                clearCanvas()
-            }
-            toolbarDivider
-            toolButton("画布 \(PaperSizes.label(for: paperWidthMM, height: paperHeightMM))", active: false) {
-                showSizeSheet = true
-            }
-            toolButton("格式 \(paperFormat.title)", active: false) {
-                showSizeSheet = true
-            }
-            Spacer(minLength: 0)
+        }
+    }
+
+    private func selectPenType(_ type: PenType) {
+        penType = type
+        tool = .pen
+        UserDefaults.standard.set(type.rawValue, forKey: PenType.penTypeKey)
+    }
+
+    private func loadPenPrefs() {
+        if let raw = UserDefaults.standard.string(forKey: PenType.penTypeKey),
+           let saved = PenType(rawValue: raw) {
+            penType = saved
+        }
+        for type in PenType.allCases {
+            penWidths[type.rawValue] = PenType.storedWidthMM(type)
         }
     }
 
@@ -687,6 +820,7 @@ struct HandwritingView: View {
         ZStack {
             HandwritingCanvas(drawing: $drawing,
                               tool: tool,
+                              inkType: penType.inkType,
                               color: penColors[min(max(colorIndex, 0), penColors.count - 1)],
                               lineWidth: penWidth,
                               isDrawingEnabled: tool != .pan && !isHoldDragging,
@@ -1070,4 +1204,110 @@ struct CanvasSizeSheet: View {
         onApply(CGFloat(w), CGFloat(h))
         dismiss()
     }
+}
+
+// MARK: - 手写文件导出与分享（图片 PNG / 文档 PDF，可分享到微信）
+
+enum NoteExporter {
+    /// 安全的文件名：去掉路径分隔符等非法字符
+    static func safeFileName(_ raw: String) -> String {
+        let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")
+        let cleaned = raw.components(separatedBy: invalid).joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "手写" : String(cleaned.prefix(60))
+    }
+
+    private static func noteGeometry(_ note: DayNote) -> (widthMM: CGFloat, heightMM: CGFloat, logical: CGSize, format: PaperFormat) {
+        let w = CGFloat((note.canvasWidthMM ?? 210) >= 50 ? (note.canvasWidthMM ?? 210) : 210)
+        let h = CGFloat((note.canvasHeightMM ?? 297) >= 50 ? (note.canvasHeightMM ?? 297) : 297)
+        let logical = CGSize(width: 480, height: 480 * h / w)
+        let fmt = note.paperFormat.flatMap { PaperFormat(rawValue: $0) } ?? .plain
+        return (w, h, logical, fmt)
+    }
+
+    /// 整页渲染成图片（白底 + 画布底纹 + 笔迹），宽度默认 1440 像素
+    static func pageImage(note: DayNote, pixelWidth: CGFloat = 1440) -> UIImage? {
+        guard let data = try? Data(contentsOf: DayItemsStore.shared.noteDrawingURL(note)),
+              let drawing = try? PKDrawing(data: data) else { return nil }
+        let g = noteGeometry(note)
+        let scale = pixelWidth / g.logical.width
+        let size = CGSize(width: pixelWidth, height: (g.logical.height * scale).rounded())
+        let strokes = drawing.image(from: CGRect(origin: .zero, size: g.logical), scale: scale)
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: size, format: fmt)
+        return renderer.image { ctx in
+            let cg = ctx.cgContext
+            UIColor.white.setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+            PaperPatternRenderer.draw(format: g.format,
+                                      widthMM: g.widthMM,
+                                      heightMM: g.heightMM,
+                                      in: cg,
+                                      size: size)
+            strokes.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+
+    private static func shareDir() -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("NoteShare", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// 导出 PNG 图片文件（文件名用笔记标题）
+    static func writePNG(note: DayNote) -> URL? {
+        guard let image = pageImage(note: note), let png = image.pngData() else { return nil }
+        let url = shareDir().appendingPathComponent(safeFileName(note.title) + ".png")
+        do {
+            try? FileManager.default.removeItem(at: url)
+            try png.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// 导出 PDF 文档（页面尺寸按纸张实际毫米换算，内容为整页图片）
+    static func writePDF(note: DayNote) -> URL? {
+        guard let image = pageImage(note: note) else { return nil }
+        let g = noteGeometry(note)
+        let pageSize = CGSize(width: g.widthMM * 72 / 25.4, height: g.heightMM * 72 / 25.4)
+        let format = UIGraphicsPDFRendererFormat()
+        format.documentInfo = [
+            kCGPDFContextTitle as String: note.title,
+            kCGPDFContextCreator as String: "日历助手"
+        ]
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize), format: format)
+        let data = renderer.pdfData { ctx in
+            ctx.beginPage()
+            image.draw(in: CGRect(origin: .zero, size: pageSize))
+        }
+        let url = shareDir().appendingPathComponent(safeFileName(note.title) + ".pdf")
+        do {
+            try? FileManager.default.removeItem(at: url)
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+}
+
+/// 待分享内容（item 形式给 sheet(item:) 用）
+struct ShareItems: Identifiable {
+    let id = UUID()
+    let items: [Any]
+}
+
+/// 系统分享面板（可发微信好友 / 文件传输助手 / 存到文件等）
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
