@@ -15,20 +15,20 @@ extension Color {
     static let appMuted2   = Color(red: 0.608, green: 0.608, blue: 0.608)
     static let appRed      = Color(red: 0.875, green: 0.290, blue: 0.290)
     static let appRedSoft  = Color(red: 0.875, green: 0.290, blue: 0.290).opacity(0.10)
+    static let appGreen    = Color(red: 0.220, green: 0.600, blue: 0.300) // 二十四节气
+    static let appBlue     = Color(red: 0.160, green: 0.420, blue: 0.760) // 公历节日
     static let appDarkPill = Color(red: 0.200, green: 0.200, blue: 0.200)
 }
 
-private struct DayCell {
-    let date: Date
-    let info: LunarInfo?
+private enum CalendarCell {
+    case empty
+    case day(Date, LunarInfo?)
 }
 
-private struct VisibleWeekKey: PreferenceKey {
+private struct VisibleMonthKey: PreferenceKey {
     static var defaultValue: [Int: CGFloat] { [:] }
     static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
-        for (k, v) in nextValue() {
-            value[k] = min(value[k] ?? v, v)
-        }
+        value.merge(nextValue()) { a, _ in a }
     }
 }
 
@@ -78,11 +78,13 @@ private struct ClockView: View {
 
     private var clockSub: String {
         let c = Calendar.current
+        let info = LunarCalendar.info(for: now)
+        let gz = info.map { "\($0.gzYear)【\($0.zodiac)年】 · \($0.gzMonth) \($0.gzDay)" } ?? ""
         return String(format: "%d年%d月%d日 · %@",
                       c.component(.year, from: now),
                       c.component(.month, from: now),
                       c.component(.day, from: now),
-                      LunarCalendar.info(for: now)?.gzYear ?? "")
+                      gz)
     }
 
     private static let hmFormatter: DateFormatter = {
@@ -427,21 +429,21 @@ struct ContentView: View {
         .padding(.bottom, u * 0.008)
     }
 
-    // 连续日期网格：每周固定 7 天，日期跨月/跨年连续不断，任意相邻两月之间都不会有空白格
     private func monthScroller(u: CGFloat) -> some View {
         GeometryReader { geo in
-            let rowH = max(geo.size.height / 6, u * 0.062)
+            let titleH = u * 0.028
+            let rowH = max((geo.size.height - titleH) / 6, u * 0.060)
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(spacing: 0) {
-                        ForEach(Self.allWeekIDs, id: \.self) { w in
-                            weekRow(w: w, rowH: rowH, u: u)
-                                .id(w)
+                        ForEach(Self.allMonthIDs, id: \.self) { mid in
+                            monthPage(id: mid, u: u, rowH: rowH, titleH: titleH)
+                                .id(mid)
                         }
                     }
                 }
                 .coordinateSpace(name: "calScroll")
-                .onPreferenceChange(VisibleWeekKey.self) { dict in
+                .onPreferenceChange(VisibleMonthKey.self) { dict in
                     if programmaticScroll { return }
                     let topIds = dict.filter { $0.value <= 1 }
                     let best: Int?
@@ -450,106 +452,146 @@ struct ContentView: View {
                     } else {
                         best = dict.min(by: { abs($0.value) < abs($1.value) })?.key
                     }
-                    guard let w = best else { return }
-                    let rep = Self.dateOf(week: w, day: 3) // 以该周周四所属月份代表可见月份
-                    let mid = Self.monthID(for: rep)
-                    if mid != visibleMonthID {
-                        visibleMonthID = mid
-                        displayedMonth = Self.date(fromMonthID: mid)
-                    }
+                    guard let id = best, id != visibleMonthID else { return }
+                    visibleMonthID = id
+                    displayedMonth = Self.date(fromMonthID: id)
                 }
                 .onAppear {
                     scrollProxy = proxy
                     guard !didInitialScroll else { return }
                     didInitialScroll = true
-                    let target = Self.weekIndex(for: Self.monthStart(of: Date()))
-                    visibleMonthID = Self.monthID(for: Date())
-                    displayedMonth = Self.monthStart(of: Date())
+                    let target = Self.monthID(for: Date())
+                    visibleMonthID = target
+                    displayedMonth = Self.date(fromMonthID: target)
                     programmaticScroll = true
-                    // 同步无动画定位到当前月，避免先渲染 1950 年再跳过来造成日期刷新动作
-                    proxy.scrollTo(target, anchor: .top)
-                    DispatchQueue.main.async {
-                        proxy.scrollTo(target, anchor: .top)
+                    // 等 ScrollView 完成首次布局后再定位到当前月，多次重试避免 LazyVStack 估算偏差
+                    for delay in [0.05, 0.25, 0.55] {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                            proxy.scrollTo(target, anchor: .top)
+                        }
                     }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
                         programmaticScroll = false
+                        if visibleMonthID != target {
+                            visibleMonthID = target
+                            displayedMonth = Self.date(fromMonthID: target)
+                        }
                     }
                 }
             }
         }
     }
 
-    private func weekRow(w: Int, rowH: CGFloat, u: CGFloat) -> some View {
-        let cs = Self.cachedWeek(w)
-        return GeometryReader { geo in
+    private func monthPage(id: Int, u: CGFloat, rowH: CGFloat, titleH: CGFloat) -> some View {
+        let year = id / 12
+        let month = id % 12 + 1
+        let cs = Self.cachedCells(id)
+        let rows = max(1, Int(ceil(Double(cs.count) / 7.0)))
+        return VStack(spacing: 0) {
+            Text("\(year)年\(month)月")
+                .font(.system(size: u * 0.0145, weight: .medium))
+                .foregroundColor(.appMuted2)
+                .frame(height: titleH)
+            gridView(cells: cs, rows: rows, rowH: rowH, u: u)
+                .frame(height: rowH * CGFloat(rows))
+                .padding(.bottom, 1)
+        }
+        .background(
+            GeometryReader { gp in
+                Color.clear.preference(key: VisibleMonthKey.self,
+                                       value: [id: gp.frame(in: .named("calScroll")).minY])
+            }
+        )
+    }
+
+    private func gridView(cells cs: [CalendarCell], rows: Int, rowH: CGFloat, u: CGFloat) -> some View {
+        GeometryReader { geo in
             let colW = geo.size.width / 7
-            ZStack(alignment: .topLeading) {
+            ZStack {
                 Path { p in
+                    if rows > 1 {
+                        for i in 1..<rows {
+                            let y = rowH * CGFloat(i)
+                            p.move(to: CGPoint(x: 0, y: y))
+                            p.addLine(to: CGPoint(x: geo.size.width, y: y))
+                        }
+                    }
                     for j in 1..<7 {
                         let x = colW * CGFloat(j)
                         p.move(to: CGPoint(x: x, y: 0))
                         p.addLine(to: CGPoint(x: x, y: geo.size.height))
                     }
-                    p.move(to: CGPoint(x: 0, y: geo.size.height - 0.5))
-                    p.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height - 0.5))
                 }
                 .stroke(Color.appGrid, lineWidth: 1)
-                HStack(spacing: 0) {
-                    ForEach(0..<7, id: \.self) { d in
-                        cellView(cell: cs[d], u: u)
-                            .frame(width: colW, height: rowH)
+
+                VStack(spacing: 0) {
+                    ForEach(0..<rows, id: \.self) { r in
+                        HStack(spacing: 0) {
+                            ForEach(0..<7, id: \.self) { c in
+                                cellView(index: r * 7 + c, cells: cs, u: u)
+                                    .frame(width: colW, height: rowH)
+                            }
+                        }
                     }
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .overlay(Rectangle().stroke(Color.appGrid, lineWidth: 1))
         }
-        .frame(height: rowH)
-        .background(
-            GeometryReader { gp in
-                Color.clear.preference(key: VisibleWeekKey.self,
-                                       value: [w: gp.frame(in: .named("calScroll")).minY])
-            }
-        )
     }
 
-    private func cellView(cell: DayCell, u: CGFloat) -> some View {
-        let date = cell.date
-        let info = cell.info
-        let cal = Calendar.current
-        let dayNum = cal.component(.day, from: date)
-        let monthNum = cal.component(.month, from: date)
-        let weekday = cal.component(.weekday, from: date)
-        let isWeekend = (weekday == 1 || weekday == 7)
-        let isToday = isSameDay(date, today)
-        let isSelected = isSameDay(date, selectedDate)
-        let numberRed = isWeekend || (info?.isFestive ?? false)
-        return VStack(spacing: u * 0.002) {
-            Text(dayNum == 1 ? "\(monthNum)月" : "")
-                .font(.system(size: u * 0.010, weight: .medium))
-                .foregroundColor(.appRed)
-                .frame(height: u * 0.013)
-            Text("\(dayNum)")
-                .font(.system(size: u * 0.030, weight: .medium))
-                .monospacedDigit()
-                .foregroundColor(numberRed ? .appRed : .appInk)
-            Text(info?.label ?? "")
-                .font(.system(size: u * 0.013))
-                .foregroundColor((info?.isFestive ?? false) ? .appRed : .appMuted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+    private func cellView(index: Int, cells cs: [CalendarCell], u: CGFloat) -> some View {
+        Group {
+            if index < cs.count {
+                switch cs[index] {
+                case .day(let date, let info):
+                    let cal = Calendar.current
+                    let dayNum = cal.component(.day, from: date)
+                    let weekday = cal.component(.weekday, from: date)
+                    let isWeekend = (weekday == 1 || weekday == 7)
+                    let isToday = isSameDay(date, today)
+                    let isSelected = isSameDay(date, selectedDate)
+                    let numberRed = isWeekend || (info?.isFestive ?? false)
+                    let tone = info?.labelTone ?? .normal
+                    let labelColor: Color = {
+                        switch tone {
+                        case .festival:  return .appRed
+                        case .solarTerm: return .appGreen
+                        case .lunarMonth: return .appMuted2
+                        case .normal:    return .appMuted
+                        }
+                    }()
+                    VStack(spacing: u * 0.004) {
+                        Text("\(dayNum)")
+                            .font(.system(size: u * 0.031, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundColor(numberRed ? .appRed : .appInk)
+                        Text(info?.label ?? "")
+                            .font(.system(size: u * 0.0135, weight: tone == .lunarMonth ? .medium : .regular))
+                            .foregroundColor(labelColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .padding(.vertical, u * 0.006)
+                    .padding(.horizontal, u * 0.008)
+                    .background(
+                        RoundedRectangle(cornerRadius: u * 0.010)
+                            .fill(isSelected ? Color.appRedSoft : Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: u * 0.010)
+                            .stroke((isToday || isSelected) ? Color.appRed : Color.clear,
+                                    lineWidth: (isToday && isSelected) ? 1.5 : 1)
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture { selectedDate = date }
+                case .empty:
+                    Color.clear
+                }
+            } else {
+                Color.clear
+            }
         }
-        .padding(.vertical, u * 0.003)
-        .padding(.horizontal, u * 0.006)
-        .background(
-            RoundedRectangle(cornerRadius: u * 0.010)
-                .fill(isSelected ? Color.appRedSoft : Color.clear)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: u * 0.010)
-                .stroke((isToday || isSelected) ? Color.appRed : Color.clear,
-                        lineWidth: (isToday && isSelected) ? 1.5 : 1)
-        )
-        .contentShape(Rectangle())
-        .onTapGesture { selectedDate = date }
     }
 
     // MARK: - 城市选择（全国城市 + 搜索 + 定位反查城市名）
@@ -625,43 +667,24 @@ struct ContentView: View {
 
     // MARK: - 数据与工具
 
-    // 以周一为每周起点，1950-01-01 所在周的周一作为第 0 周
-    private static let anchorMonday: Date = {
+    private static var cellCache: [Int: [CalendarCell]] = [:]
+
+    private static func cachedCells(_ id: Int) -> [CalendarCell] {
+        if let cached = cellCache[id] { return cached }
         let cal = Calendar.current
-        let jan1 = cal.date(from: DateComponents(year: 1950, month: 1, day: 1))!
-        let wd = cal.component(.weekday, from: jan1) // 1=周日 ... 7=周六
-        let back = (wd + 5) % 7                      // 距本周周一的天数
-        return cal.date(byAdding: .day, value: -back, to: cal.startOfDay(for: jan1))!
-    }()
-
-    private static let maxWeek: Int = {
-        let cal = Calendar.current
-        let dec31 = cal.date(from: DateComponents(year: 2050, month: 12, day: 31))!
-        let days = cal.dateComponents([.day], from: anchorMonday, to: cal.startOfDay(for: dec31)).day ?? 0
-        return days / 7
-    }()
-
-    private static let allWeekIDs: [Int] = Array(0...maxWeek)
-
-    private static func dateOf(week: Int, day: Int) -> Date {
-        Calendar.current.date(byAdding: .day, value: week * 7 + day, to: anchorMonday)!
-    }
-
-    private static func weekIndex(for date: Date) -> Int {
-        let cal = Calendar.current
-        let days = cal.dateComponents([.day], from: anchorMonday, to: cal.startOfDay(for: date)).day ?? 0
-        return max(0, min(days / 7, maxWeek))
-    }
-
-    private static var weekCache: [Int: [DayCell]] = [:]
-
-    private static func cachedWeek(_ w: Int) -> [DayCell] {
-        if let cached = weekCache[w] { return cached }
-        let result = (0..<7).map { d -> DayCell in
-            let date = dateOf(week: w, day: d)
-            return DayCell(date: date, info: LunarCalendar.info(for: date))
+        let year = id / 12
+        let monthVal = id % 12 + 1
+        guard let first = cal.date(from: DateComponents(year: year, month: monthVal, day: 1)),
+              let range = cal.range(of: .day, in: .month, for: first) else { return [] }
+        let lead = (cal.component(.weekday, from: first) + 5) % 7 // 周一为第一列
+        var result = [CalendarCell](repeating: .empty, count: lead)
+        for d in range {
+            if let date = cal.date(from: DateComponents(year: year, month: monthVal, day: d)) {
+                result.append(.day(date, LunarCalendar.info(for: date)))
+            }
         }
-        weekCache[w] = result
+        while result.count % 7 != 0 { result.append(.empty) }
+        cellCache[id] = result
         return result
     }
 
@@ -689,12 +712,12 @@ struct ContentView: View {
 
     private var headerMeta: String {
         guard let i = selectedInfo else { return "" }
-        return "星期\(i.weekdayCN)  \(i.gzYear)  \(i.monthName)\(i.dayName)"
+        return "星期\(i.weekdayCN)  \(i.gzYear)【\(i.zodiac)年】  \(i.monthName)\(i.dayName)  \(i.gzMonth)\(i.gzDay)"
     }
 
     private var tickerString: String {
         guard let i = selectedInfo else { return "" }
-        var s = "\(headerDate) 星期\(i.weekdayCN) · \(i.gzYear)\(i.monthName)\(i.dayName)"
+        var s = "\(headerDate) 星期\(i.weekdayCN) · \(i.gzYear)【\(i.zodiac)年】\(i.monthName)\(i.dayName) · \(i.gzMonth)\(i.gzDay)"
         if let tag = i.solarTerm ?? i.festival { s += " · \(tag)" }
         return s
     }
@@ -719,6 +742,7 @@ struct ContentView: View {
 
     private static let minMonthID = 1950 * 12
     private static let maxMonthID = 2050 * 12 + 11
+    private static let allMonthIDs: [Int] = Array(minMonthID...maxMonthID)
 
     private func isSameDay(_ a: Date, _ b: Date) -> Bool {
         Calendar.current.isDate(a, inSameDayAs: b)
@@ -753,11 +777,12 @@ struct ContentView: View {
         if wasFollowingToday {
             selectedDate = newToday
         }
-        // 连续网格下跨月无需滚动，新日期就在相邻格子里，避免任何可见跳动；
-        // 仅同步标题显示的月份状态
+        // 若日历正停在原来的本月且已跨月，自动翻到新的当前月
+        let oldMonthID = Self.monthID(for: oldToday)
         let newMonthID = Self.monthID(for: newToday)
-        visibleMonthID = newMonthID
-        displayedMonth = Self.date(fromMonthID: newMonthID)
+        if newMonthID != oldMonthID && visibleMonthID == oldMonthID {
+            scrollToMonth(newMonthID)
+        }
         // 立刻拉一次天气，让「今天/明天/后天」的预报数据与新的日期一致
         Task { await store.load() }
         scheduleMidnightRefresh()
@@ -773,9 +798,8 @@ struct ContentView: View {
         programmaticScroll = true
         visibleMonthID = target
         displayedMonth = Self.date(fromMonthID: target)
-        let week = Self.weekIndex(for: displayedMonth)
         withAnimation(.easeOut(duration: 0.16)) {
-            scrollProxy?.scrollTo(week, anchor: .top)
+            scrollProxy?.scrollTo(target, anchor: .top)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             programmaticScroll = false
@@ -783,9 +807,7 @@ struct ContentView: View {
     }
 
     private func jumpToday() {
-        let t = Calendar.current.startOfDay(for: Date())
-        today = t
-        selectedDate = t
-        scrollToMonth(Self.monthID(for: t))
+        selectedDate = Calendar.current.startOfDay(for: Date())
+        scrollToMonth(Self.monthID(for: Date()))
     }
 }
