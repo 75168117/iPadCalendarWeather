@@ -97,9 +97,12 @@ private struct ClockView: View {
 
 struct ContentView: View {
     @StateObject private var store = WeatherStore()
+    @ObservedObject private var dayItems = DayItemsStore.shared
+    @ObservedObject private var holidays = HolidayStore.shared
     @State private var displayedMonth = ContentView.monthStart(of: Date())
     @State private var visibleMonthID = ContentView.monthID(for: ContentView.monthStart(of: Date()))
     @State private var today = Calendar.current.startOfDay(for: Date())
+    @State private var alarmNow = Date()
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
     @State private var scrollProxy: ScrollViewProxy?
     @State private var programmaticScroll = false
@@ -117,6 +120,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private let refreshTimer = Timer.publish(every: 300, on: .main, in: .common).autoconnect()
+    private let alarmTickTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     // MARK: - 主布局（全屏铺满，无外边距）
 
@@ -160,6 +164,8 @@ struct ContentView: View {
             batteryLevel = UIDevice.current.batteryLevel
             scheduleMidnightRefresh()
             HolidayStore.shared.autoCheckIfNeeded()
+            DayItemsStore.shared.refreshSchedulesOnForeground()
+            alarmNow = Date()
             Task {
                 await store.load()
                 weatherSettled = true
@@ -173,11 +179,16 @@ struct ContentView: View {
         .onReceive(refreshTimer) { _ in
             Task { await store.load() }
         }
+        .onReceive(alarmTickTimer) { _ in
+            alarmNow = Date()
+        }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 // 后台期间跨过零点或改了时区：回到前台先补一次日期切换检查
                 scheduleMidnightRefresh()
                 HolidayStore.shared.autoCheckIfNeeded()
+                DayItemsStore.shared.refreshSchedulesOnForeground()
+                alarmNow = Date()
                 if Calendar.current.startOfDay(for: Date()) != today {
                     handleDayChange()
                 } else if let t = store.lastUpdated, Date().timeIntervalSince(t) > 120 {
@@ -644,28 +655,38 @@ struct ContentView: View {
                         case .normal:    return .appMuted
                         }
                     }()
-                    VStack(spacing: u * 0.004) {
-                        Text("\(dayNum)")
-                            .font(.system(size: u * 0.031, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundColor(numberRed ? .appRed : .appInk)
-                        Text(info?.label ?? "")
-                            .font(.system(size: u * 0.0135, weight: tone == .lunarMonth ? .medium : .regular))
-                            .foregroundColor(labelColor)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                    let hasAlarm = dayItems.hasUpcomingAlarm(on: date, now: alarmNow)
+                    ZStack(alignment: .topLeading) {
+                        VStack(spacing: u * 0.004) {
+                            Text("\(dayNum)")
+                                .font(.system(size: u * 0.031, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundColor(numberRed ? .appRed : .appInk)
+                            Text(info?.label ?? "")
+                                .font(.system(size: u * 0.0135, weight: tone == .lunarMonth ? .medium : .regular))
+                                .foregroundColor(labelColor)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .padding(.vertical, u * 0.006)
+                        .padding(.horizontal, u * 0.008)
+                        .background(
+                            RoundedRectangle(cornerRadius: u * 0.010)
+                                .fill(isSelected ? Color.appRedSoft : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: u * 0.010)
+                                .stroke((isToday || isSelected) ? Color.appRed : Color.clear,
+                                        lineWidth: (isToday && isSelected) ? 1.5 : 1)
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        if hasAlarm {
+                            alarmBadge(u: u)
+                                .padding(.top, u * 0.007)
+                                .padding(.leading, u * 0.009)
+                        }
                     }
-                    .padding(.vertical, u * 0.006)
-                    .padding(.horizontal, u * 0.008)
-                    .background(
-                        RoundedRectangle(cornerRadius: u * 0.010)
-                            .fill(isSelected ? Color.appRedSoft : Color.clear)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: u * 0.010)
-                            .stroke((isToday || isSelected) ? Color.appRed : Color.clear,
-                                    lineWidth: (isToday && isSelected) ? 1.5 : 1)
-                    )
                     .contentShape(Rectangle())
                     .onTapGesture { selectedDate = date }
                     .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 30) {
@@ -679,6 +700,19 @@ struct ContentView: View {
                 Color.clear
             }
         }
+    }
+
+    /// 日期格子左上角的小方框「闹」角标
+    private func alarmBadge(u: CGFloat) -> some View {
+        Text("闹")
+            .font(.system(size: u * 0.0145, weight: .bold))
+            .foregroundColor(.appRed)
+            .frame(width: u * 0.030, height: u * 0.030)
+            .background(Color.appRedSoft, in: RoundedRectangle(cornerRadius: u * 0.005))
+            .overlay(
+                RoundedRectangle(cornerRadius: u * 0.005)
+                    .stroke(Color.appRed.opacity(0.8), lineWidth: 1)
+            )
     }
 
     // MARK: - 城市选择（全国城市 + 搜索 + 定位反查城市名）
@@ -860,6 +894,7 @@ struct ContentView: View {
         }
         let wasFollowingToday = (selectedDate == oldToday)
         today = newToday
+        alarmNow = Date()
         // 用户没手动选过别的日期时，底部/标题的选中日期跟着进入新的一天
         if wasFollowingToday {
             selectedDate = newToday

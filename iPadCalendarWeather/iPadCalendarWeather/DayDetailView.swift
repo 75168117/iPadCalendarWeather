@@ -39,7 +39,7 @@ struct DayDetailView: View {
                                   onSaved: { a in
                                       items.saveAlarm(a)
                                       go(.list)
-                                      showToast("已保存闹钟 · \(a.timeText) \(a.displayName)")
+                                      showToast("已保存闹钟 · \(a.timeText) \(a.displayName)\(a.isRepeating ? " · \(a.repeatText)" : "")")
                                   })
                 case .recording:
                     RecordingView(date: date,
@@ -67,6 +67,9 @@ struct DayDetailView: View {
             }
         }
         .animation(.easeInOut(duration: 0.16), value: page)
+        .onAppear {
+            items.refreshNotificationStatus()
+        }
     }
 
     private func go(_ p: DayPage) {
@@ -112,6 +115,9 @@ struct DayListView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     DayTargetHeader(date: date)
+                    if items.notificationsDenied {
+                        notifBanner
+                    }
                     alarmSection
                     recordingSection
                     noteSection
@@ -121,6 +127,35 @@ struct DayListView: View {
             }
             .scrollIndicators(.hidden)
         }
+    }
+
+    // 通知权限被拒绝时提示（否则闹钟到点不会响）
+    private var notifBanner: some View {
+        Button {
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "bell.slash.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(DayTheme.red)
+                Text("通知权限未开启，闹钟到点不会响铃。点这里去系统设置开启。")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(DayTheme.text)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(DayTheme.text3)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 11)
+            .background(DayTheme.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(DayTheme.red.opacity(0.3), lineWidth: 1))
+            .padding(.top, 8)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: 闹钟
@@ -165,6 +200,7 @@ struct DayListView: View {
                     .foregroundColor(alarm.enabled ? DayTheme.text : DayTheme.text3)
                     .lineLimit(1)
                 HStack(spacing: 5) {
+                    if alarm.isRepeating { tag(alarm.repeatShortText, DayTheme.amber) }
                     if alarm.soundOn { tag("声音", DayTheme.text3) }
                     if alarm.vibrateOn { tag("震动", DayTheme.text3) }
                     if alarm.skipHolidays {

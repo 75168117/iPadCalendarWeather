@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import Foundation
 
 // MARK: - 设置闹钟界面
 
@@ -9,6 +11,8 @@ struct AlarmEditView: View {
     let onSaved: (DayAlarm) -> Void
 
     @ObservedObject private var holidays = HolidayStore.shared
+    @ObservedObject private var items = DayItemsStore.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var hour: Int
     @State private var minute: Int
@@ -16,8 +20,11 @@ struct AlarmEditView: View {
     @State private var soundOn: Bool
     @State private var vibrateOn: Bool
     @State private var skipHolidays: Bool
+    @State private var repeatDays: [Int]
     @State private var showHolidaySettings = false
     @State private var showDeleteAlert = false
+    @State private var testStatus: String?
+    @State private var testOK = false
 
     init(date: Date,
          existing: DayAlarm?,
@@ -34,6 +41,7 @@ struct AlarmEditView: View {
             _soundOn = State(initialValue: a.soundOn)
             _vibrateOn = State(initialValue: a.vibrateOn)
             _skipHolidays = State(initialValue: a.skipHolidays)
+            _repeatDays = State(initialValue: a.repeatWeekdays)
         } else {
             _hour = State(initialValue: 9)
             _minute = State(initialValue: 0)
@@ -41,10 +49,17 @@ struct AlarmEditView: View {
             _soundOn = State(initialValue: true)
             _vibrateOn = State(initialValue: true)
             _skipHolidays = State(initialValue: true)
+            _repeatDays = State(initialValue: [])
         }
     }
 
     private var dateKey: String { DayFormat.dateKey(date) }
+
+    /// 重复闹钟从首次设置的日期开始生效；编辑已有闹钟时沿用它的起始日期
+    private var startDate: Date {
+        existing.flatMap { DayFormat.date(fromKey: $0.dateKey) } ?? date
+    }
+    private var effectiveDateKey: String { DayFormat.dateKey(startDate) }
 
     var body: some View {
         ZStack {
@@ -55,6 +70,14 @@ struct AlarmEditView: View {
             }
         }
         .animation(.easeInOut(duration: 0.16), value: showHolidaySettings)
+        .onAppear {
+            items.refreshNotificationStatus()
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                items.refreshNotificationStatus()
+            }
+        }
     }
 
     // MARK: - 主表单
@@ -76,9 +99,17 @@ struct AlarmEditView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     DayTargetHeader(date: date)
+                    if items.notificationsDenied {
+                        permissionBanner
+                    }
                     timePicker
+                    if nonRepeatAlreadyPassed {
+                        pastTimeWarning
+                    }
+                    weekdayCard
                     nameCard
                     optionsCard
+                    testCard
                     if skipHolidays {
                         holidayCard
                     }
@@ -100,6 +131,137 @@ struct AlarmEditView: View {
                 onBack()
             }
             Button("取消", role: .cancel) { }
+        }
+    }
+
+    // MARK: 通知权限提示
+
+    private var permissionBanner: some View {
+        Button {
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "bell.slash.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(DayTheme.red)
+                Text("通知权限未开启，闹钟到点不会响铃。点这里去系统设置开启。")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(DayTheme.text)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(DayTheme.text3)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 11)
+            .background(DayTheme.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(DayTheme.red.opacity(0.3), lineWidth: 1))
+            .padding(.top, 8)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 时间已过警告
+
+    private var nonRepeatAlreadyPassed: Bool {
+        guard repeatDays.isEmpty else { return false }
+        let cal = Calendar.current
+        var c = cal.dateComponents([.year, .month, .day], from: date)
+        c.hour = hour
+        c.minute = minute
+        c.second = 0
+        guard let fire = cal.date(from: c) else { return false }
+        return fire <= Date()
+    }
+
+    private var pastTimeWarning: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 13))
+                .foregroundColor(DayTheme.amber)
+                .padding(.top, 1)
+            Text("所选时间已经过去，这个闹钟保存后不会响铃。请把时间改晚一点，或点亮下面的星期设为每周重复。")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(DayTheme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .background(DayTheme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(DayTheme.amber.opacity(0.32), lineWidth: 1))
+        .padding(.top, 8)
+    }
+
+    // MARK: 星期重复
+
+    private var weekdayCard: some View {
+        DayCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("重复")
+                        .font(.system(size: 16))
+                        .foregroundColor(DayTheme.text)
+                    Spacer()
+                    Text(repeatSummary)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(repeatDays.isEmpty ? DayTheme.text3 : DayTheme.amber)
+                }
+                HStack(spacing: 4) {
+                    ForEach(DayAlarm.weekdayOptions) { item in
+                        let on = repeatDays.contains(item.value)
+                        Button {
+                            toggleWeekday(item.value)
+                        } label: {
+                            Text(item.label)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(on ? Color(red: 0.11, green: 0.075, blue: 0.02) : DayTheme.text2)
+                                .frame(width: 34, height: 34)
+                                .background(on ? DayTheme.amber : Color.white.opacity(0.06), in: Circle())
+                                .overlay(Circle().stroke(on ? Color.clear : Color.white.opacity(0.14), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                Text(repeatHint)
+                    .font(.system(size: 12))
+                    .foregroundColor(DayTheme.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .padding(.top, 10)
+    }
+
+    private var repeatSummary: String {
+        if repeatDays.isEmpty { return "仅当天" }
+        if repeatDays.count >= 7 { return "每天" }
+        let names = DayAlarm.weekdayOptions.filter { repeatDays.contains($0.value) }.map { $0.label }
+        return "每周" + names.joined(separator: "、")
+    }
+
+    private var repeatHint: String {
+        let d = DayFormat.monthDayText(startDate)
+        let t = String(format: "%02d:%02d", hour, minute)
+        if repeatDays.isEmpty {
+            return "不选星期：只在 \(d) \(t) 响铃一次。需要每周固定提醒就点亮上面的星期。"
+        }
+        let names = DayAlarm.weekdayOptions.filter { repeatDays.contains($0.value) }.map { $0.label }.joined()
+        let skip = skipHolidays ? "，遇法定节假日自动跳过" : ""
+        return "从 \(d) 起，每周\(names) \(t) 响铃\(skip)。"
+    }
+
+    private func toggleWeekday(_ value: Int) {
+        if let idx = repeatDays.firstIndex(of: value) {
+            repeatDays.remove(at: idx)
+        } else {
+            repeatDays.append(value)
         }
     }
 
@@ -152,6 +314,7 @@ struct AlarmEditView: View {
             .padding(.horizontal, 14)
             .frame(height: 48)
         }
+        .padding(.top, 10)
     }
 
     // MARK: 提醒方式（声音 / 震动 / 智能跳过节假日，默认全部开启）
@@ -198,10 +361,69 @@ struct AlarmEditView: View {
         .frame(minHeight: 48)
     }
 
+    // MARK: 测试提醒（验证通知权限与声音）
+
+    private var testCard: some View {
+        DayCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    Image(systemName: "bell.badge")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(DayTheme.amber)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("测试提醒")
+                            .font(.system(size: 16))
+                            .foregroundColor(DayTheme.text)
+                        Text("5 秒后按当前「声音」开关发一条测试提醒")
+                            .font(.system(size: 12))
+                            .foregroundColor(DayTheme.text3)
+                    }
+                    Spacer(minLength: 6)
+                    Button {
+                        runTest()
+                    } label: {
+                        Text("试响")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(DayTheme.amber)
+                            .padding(.horizontal, 13)
+                            .frame(height: 32)
+                            .background(DayTheme.amber.opacity(0.14), in: Capsule())
+                            .overlay(Capsule().stroke(DayTheme.amber.opacity(0.35), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let s = testStatus {
+                    Text(s)
+                        .font(.system(size: 12))
+                        .foregroundColor(testOK ? DayTheme.greenSoft : DayTheme.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+        }
+        .padding(.top, 10)
+    }
+
+    private func runTest() {
+        testStatus = "正在安排…"
+        testOK = false
+        DayItemsStore.shared.sendTestNotification(after: 5, soundOn: soundOn) { ok in
+            testOK = ok
+            if ok {
+                testStatus = "已安排：5 秒后会弹出一条测试提醒（请确认音量已打开，App 在前台或后台都能收到）。"
+            } else {
+                testStatus = "没有排上：通知权限未开启，请点上方红色提示去系统设置开启通知。"
+            }
+        }
+    }
+
     // MARK: 节假日数据状态卡
 
     private var holidayCard: some View {
-        let isHoliday = holidays.isHoliday(dateKey)
+        let isHoliday = holidays.isHoliday(effectiveDateKey)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text(holidays.coverageText.isEmpty ? "未更新" : holidays.coverageText)
@@ -303,6 +525,7 @@ struct AlarmEditView: View {
 
     private func save() {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let repeatValue: [Int]? = repeatDays.isEmpty ? nil : repeatDays.sorted()
         var alarm: DayAlarm
         if let ex = existing {
             alarm = ex
@@ -312,6 +535,7 @@ struct AlarmEditView: View {
             alarm.soundOn = soundOn
             alarm.vibrateOn = vibrateOn
             alarm.skipHolidays = skipHolidays
+            alarm.repeatDays = repeatValue
         } else {
             alarm = DayAlarm(dateKey: dateKey,
                              hour: hour,
@@ -320,7 +544,8 @@ struct AlarmEditView: View {
                              soundOn: soundOn,
                              vibrateOn: vibrateOn,
                              skipHolidays: skipHolidays,
-                             enabled: true)
+                             enabled: true,
+                             repeatDays: repeatValue)
         }
         onSaved(alarm)
     }

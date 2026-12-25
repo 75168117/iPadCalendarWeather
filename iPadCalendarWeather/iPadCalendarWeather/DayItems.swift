@@ -5,10 +5,10 @@ import UserNotifications
 
 // MARK: - 模型
 
-/// 某一天的闹钟（一次性：到目标日期的指定时间响铃）
+/// 某一天的闹钟（一次性：到目标日期的指定时间响铃；选了星期后按周重复）
 struct DayAlarm: Codable, Identifiable, Equatable, Hashable {
     var id = UUID()
-    var dateKey: String          // "2026-12-25"
+    var dateKey: String          // "2026-12-25" 起始日期
     var hour: Int
     var minute: Int
     var name: String = ""
@@ -16,12 +16,51 @@ struct DayAlarm: Codable, Identifiable, Equatable, Hashable {
     var vibrateOn: Bool = true   // 默认开启震动
     var skipHolidays: Bool = true
     var enabled: Bool = true
+    /// 重复的星期（Calendar 的 weekday：1=周日…7=周六）。nil/空 = 仅当天一次；用可选类型兼容旧版本存档
+    var repeatDays: [Int]? = nil
 
     var timeText: String { String(format: "%02d:%02d", hour, minute) }
     var ampmText: String { hour < 12 ? "上午" : "下午" }
     var displayName: String {
         let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? "闹钟" : t
+    }
+
+    var repeatWeekdays: [Int] { repeatDays ?? [] }
+    var isRepeating: Bool { !repeatWeekdays.isEmpty }
+
+    /// 周一在前的中文顺序（Calendar weekday：1=周日…7=周六）
+    struct WeekdayOption: Identifiable {
+        let value: Int
+        let label: String
+        var id: Int { value }
+    }
+    static let weekdayOptions: [WeekdayOption] = [
+        WeekdayOption(value: 2, label: "一"),
+        WeekdayOption(value: 3, label: "二"),
+        WeekdayOption(value: 4, label: "三"),
+        WeekdayOption(value: 5, label: "四"),
+        WeekdayOption(value: 6, label: "五"),
+        WeekdayOption(value: 7, label: "六"),
+        WeekdayOption(value: 1, label: "日")
+    ]
+
+    /// 「仅当天」/「每天」/「每周一、三、五」
+    var repeatText: String {
+        let days = repeatWeekdays
+        if days.isEmpty { return "仅当天" }
+        if days.count >= 7 { return "每天" }
+        let names = Self.weekdayOptions.filter { days.contains($0.value) }.map { $0.label }
+        return "每周" + names.joined(separator: "、")
+    }
+
+    /// 紧凑写法：「每周一三五」
+    var repeatShortText: String {
+        let days = repeatWeekdays
+        if days.isEmpty { return "" }
+        if days.count >= 7 { return "每天" }
+        let names = Self.weekdayOptions.filter { days.contains($0.value) }.map { $0.label }.joined()
+        return "每周" + names
     }
 }
 
@@ -104,6 +143,8 @@ final class DayItemsStore: ObservableObject {
     @Published private(set) var alarms: [DayAlarm] = []
     @Published private(set) var recordings: [DayRecording] = []
     @Published private(set) var notes: [DayNote] = []
+    /// 通知权限被拒绝时为 true（界面据此提示用户去系统设置开启）
+    @Published private(set) var notificationsDenied = false
 
     private let fm = FileManager.default
 
@@ -148,9 +189,36 @@ final class DayItemsStore: ObservableObject {
     // MARK: 查询
 
     func alarmsFor(_ dateKey: String) -> [DayAlarm] {
-        alarms
-            .filter { $0.dateKey == dateKey }
+        let wd = DayFormat.date(fromKey: dateKey).map { Calendar.current.component(.weekday, from: $0) }
+        return alarms
+            .filter { a in
+                if a.dateKey == dateKey { return true }
+                guard a.isRepeating, let wd = wd else { return false }
+                return dateKey >= a.dateKey && a.repeatWeekdays.contains(wd)
+            }
             .sorted { ($0.hour, $0.minute) < ($1.hour, $1.minute) }
+    }
+
+    /// 该日期是否有「还没到时间」的已启用闹钟（用于日历格子的「闹」角标）
+    func hasUpcomingAlarm(on date: Date, now: Date = Date()) -> Bool {
+        let key = DayFormat.dateKey(date)
+        let cal = Calendar.current
+        let wd = cal.component(.weekday, from: date)
+        let base = cal.dateComponents([.year, .month, .day], from: date)
+        for a in alarms where a.enabled {
+            if a.isRepeating {
+                guard key >= a.dateKey, a.repeatWeekdays.contains(wd) else { continue }
+            } else {
+                guard a.dateKey == key else { continue }
+            }
+            if a.skipHolidays && HolidayStore.shared.isHoliday(key) { continue }
+            var c = base
+            c.hour = a.hour
+            c.minute = a.minute
+            c.second = 0
+            if let fire = cal.date(from: c), fire > now { return true }
+        }
+        return false
     }
 
     func recordingsFor(_ dateKey: String) -> [DayRecording] {
@@ -168,68 +236,179 @@ final class DayItemsStore: ObservableObject {
     // MARK: 闹钟
 
     func saveAlarm(_ alarm: DayAlarm) {
-        requestNotificationPermissionIfNeeded()
         if let i = alarms.firstIndex(where: { $0.id == alarm.id }) {
             alarms[i] = alarm
         } else {
             alarms.append(alarm)
         }
         save()
-        rescheduleNotification(for: alarm)
+        // 先确认通知权限，授权通过后再排程，避免「刚请求权限就 add」导致通知添加失败
+        ensureNotificationAuth { [weak self] _ in
+            self?.rescheduleAllAlarms()
+        }
     }
 
     func setAlarmEnabled(_ alarm: DayAlarm, enabled: Bool) {
         guard let i = alarms.firstIndex(where: { $0.id == alarm.id }) else { return }
         alarms[i].enabled = enabled
         save()
-        rescheduleNotification(for: alarms[i])
+        ensureNotificationAuth { [weak self] _ in
+            self?.rescheduleAllAlarms()
+        }
     }
 
     func deleteAlarm(_ alarm: DayAlarm) {
         alarms.removeAll { $0.id == alarm.id }
         save()
-        UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: [alarm.id.uuidString])
+        let base = alarm.id.uuidString
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { reqs in
+            let ids = reqs.map { $0.identifier }.filter { $0 == base || $0.hasPrefix(base + "-") }
+            if !ids.isEmpty {
+                center.removePendingNotificationRequests(withIdentifiers: ids)
+            }
+        }
     }
 
-    /// 节假日数据更新后，按最新的节假日表重排所有闹钟通知
+    /// 节假日数据更新后、或从后台回到前台时，按最新数据重排所有闹钟通知
     func rescheduleAllAlarms() {
         for a in alarms {
             rescheduleNotification(for: a)
         }
     }
 
-    private func rescheduleNotification(for alarm: DayAlarm) {
-        let center = UNUserNotificationCenter.current()
-        let id = alarm.id.uuidString
-        center.removePendingNotificationRequests(withIdentifiers: [id])
-        guard alarm.enabled else { return }
-        // 智能跳过节假日：目标日期是法定节假日则不排通知（调休补班日照常）
-        if alarm.skipHolidays && HolidayStore.shared.isHoliday(alarm.dateKey) { return }
-        guard let day = DayFormat.date(fromKey: alarm.dateKey) else { return }
-        let cal = Calendar.current
-        var comps = cal.dateComponents([.year, .month, .day], from: day)
-        comps.hour = alarm.hour
-        comps.minute = alarm.minute
-        comps.second = 0
-        guard let fire = cal.date(from: comps), fire > Date() else { return }
-
-        let content = UNMutableNotificationContent()
-        content.title = alarm.displayName
-        content.body = "\(DayFormat.monthDayText(day)) \(alarm.timeText) 的闹钟"
-        content.sound = alarm.soundOn ? .default : nil
-        content.userInfo = ["vibrate": alarm.vibrateOn, "soundOn": alarm.soundOn]
-        content.interruptionLevel = .timeSensitive
-
-        let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-        center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+    /// 回到前台：通知已授权则重排（每周重复的闹钟顺势把后续日期补足）
+    func refreshSchedulesOnForeground() {
+        refreshNotificationStatus { status in
+            switch status {
+            case .authorized, .provisional, .ephemeral:
+                self.rescheduleAllAlarms()
+            default:
+                break
+            }
+        }
     }
 
-    func requestNotificationPermissionIfNeeded() {
+    /// 计算某条闹钟接下来要排的一次性通知（每周重复的闹钟展开为未来多次，节假日智能跳过）
+    private func plannedRequests(for alarm: DayAlarm, now: Date = Date()) -> [UNNotificationRequest] {
+        let cal = Calendar.current
+        let base = alarm.id.uuidString
+        var result: [UNNotificationRequest] = []
+
+        func makeRequest(day: Date, key: String) -> UNNotificationRequest? {
+            var comps = cal.dateComponents([.year, .month, .day], from: day)
+            comps.hour = alarm.hour
+            comps.minute = alarm.minute
+            comps.second = 0
+            guard let fire = cal.date(from: comps), fire > now else { return nil }
+            // 智能跳过节假日：目标日期是法定节假日则不排（调休补班日照常提醒）
+            if alarm.skipHolidays && HolidayStore.shared.isHoliday(key) { return nil }
+
+            var triggerComps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+            triggerComps.second = 0
+            triggerComps.timeZone = TimeZone.current
+
+            let content = UNMutableNotificationContent()
+            content.title = alarm.displayName
+            content.body = "\(DayFormat.monthDayText(fire)) \(alarm.timeText) 的闹钟"
+            content.sound = alarm.soundOn ? .default : nil
+            content.userInfo = ["vibrate": alarm.vibrateOn, "soundOn": alarm.soundOn, "dateKey": key]
+            let trigger = UNCalendarNotificationTrigger(dateMatching: triggerComps, repeats: false)
+            return UNNotificationRequest(identifier: "\(base)-\(key)", content: content, trigger: trigger)
+        }
+
+        if !alarm.isRepeating {
+            guard let day = DayFormat.date(fromKey: alarm.dateKey) else { return [] }
+            if let req = makeRequest(day: day, key: alarm.dateKey) { result.append(req) }
+            return result
+        }
+
+        guard let startDay = DayFormat.date(fromKey: alarm.dateKey) else { return [] }
+        let today = cal.startOfDay(for: now)
+        let start = cal.startOfDay(for: startDay)
+        let cursor = start > today ? start : today
+        let maxCount = 24   // iOS 待发本地通知上限 64 条，给其他闹钟留余量
+        for offset in 0..<370 {
+            if result.count >= maxCount { break }
+            guard let day = cal.date(byAdding: .day, value: offset, to: cursor) else { break }
+            guard alarm.repeatWeekdays.contains(cal.component(.weekday, from: day)) else { continue }
+            let key = DayFormat.dateKey(day)
+            if let req = makeRequest(day: day, key: key) { result.append(req) }
+        }
+        return result
+    }
+
+    private func rescheduleNotification(for alarm: DayAlarm) {
+        let center = UNUserNotificationCenter.current()
+        let base = alarm.id.uuidString
+        center.getPendingNotificationRequests { reqs in
+            let old = reqs.map { $0.identifier }.filter { $0 == base || $0.hasPrefix(base + "-") }
+            DispatchQueue.main.async {
+                if !old.isEmpty {
+                    center.removePendingNotificationRequests(withIdentifiers: old)
+                }
+                guard alarm.enabled else { return }
+                for req in self.plannedRequests(for: alarm) {
+                    center.add(req, withCompletionHandler: nil)
+                }
+            }
+        }
+    }
+
+    /// 查询通知授权状态并同步 notificationsDenied
+    func refreshNotificationStatus(completion: ((UNAuthorizationStatus) -> Void)? = nil) {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                self.notificationsDenied = (settings.authorizationStatus == .denied)
+                completion?(settings.authorizationStatus)
+            }
+        }
+    }
+
+    /// 确保已获得通知权限（未决定时弹系统授权框，授权完成后再回调）
+    func ensureNotificationAuth(completion: @escaping (Bool) -> Void) {
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
-            guard settings.authorizationStatus == .notDetermined else { return }
-            center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                DispatchQueue.main.async {
+                    self.notificationsDenied = false
+                    completion(true)
+                }
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                    DispatchQueue.main.async {
+                        self.notificationsDenied = !granted
+                        completion(granted)
+                    }
+                }
+            default:
+                DispatchQueue.main.async {
+                    self.notificationsDenied = true
+                    completion(false)
+                }
+            }
+        }
+    }
+
+    /// 立即安排一条 N 秒后的测试提醒，用来验证通知权限与声音
+    func sendTestNotification(after seconds: TimeInterval = 5, soundOn: Bool = true, completion: @escaping (Bool) -> Void) {
+        ensureNotificationAuth { granted in
+            guard granted else {
+                completion(false)
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "闹钟测试"
+            content.body = "这是一条 \(Int(seconds)) 秒后触发的测试提醒，听到声音并看到横幅说明闹钟可以正常响铃。"
+            content.sound = soundOn ? .default : nil
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, seconds), repeats: false)
+            let id = "test-\(UUID().uuidString)"
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger)) { error in
+                DispatchQueue.main.async {
+                    completion(error == nil)
+                }
+            }
         }
     }
 
