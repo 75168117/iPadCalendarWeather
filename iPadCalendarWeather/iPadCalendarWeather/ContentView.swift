@@ -110,6 +110,9 @@ struct ContentView: View {
     @State private var midnightTimer: Timer?
     @State private var locManager = CLLocationManager()
     @State private var locDelegate = LocationDelegate()
+    @State private var showSplash = true
+    @State private var calendarReady = false
+    @State private var weatherSettled = false
     @Environment(\.scenePhase) private var scenePhase
 
     private let refreshTimer = Timer.publish(every: 300, on: .main, in: .common).autoconnect()
@@ -117,7 +120,8 @@ struct ContentView: View {
     // MARK: - 主布局（全屏铺满，无外边距）
 
     var body: some View {
-        GeometryReader { geo in
+        ZStack {
+            GeometryReader { geo in
             let u = min(geo.size.width, geo.size.height)
             let landscape = geo.size.width >= geo.size.height
             Group {
@@ -140,6 +144,12 @@ struct ContentView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .background(Color.appCard)
+            }
+            if showSplash {
+                splashView
+                    .transition(.opacity)
+                    .zIndex(1)
+            }
         }
         .ignoresSafeArea()
         .statusBarHidden(true)
@@ -148,7 +158,15 @@ struct ContentView: View {
             UIDevice.current.isBatteryMonitoringEnabled = true
             batteryLevel = UIDevice.current.batteryLevel
             scheduleMidnightRefresh()
-            Task { await store.load() }
+            Task {
+                await store.load()
+                weatherSettled = true
+                tryDismissSplash()
+            }
+            // 兜底：即使天气接口很慢或离线，也保证闪屏在 2 秒内消失
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                dismissSplash()
+            }
         }
         .onReceive(refreshTimer) { _ in
             Task { await store.load() }
@@ -169,6 +187,62 @@ struct ContentView: View {
             midnightTimer = nil
         }
         .sheet(isPresented: $showCitySheet) { citySheet }
+        .onChange(of: calendarReady) { _ in tryDismissSplash() }
+        .onChange(of: weatherSettled) { _ in tryDismissSplash() }
+    }
+
+    // MARK: - 启动闪屏（背后完成日历定位与天气加载，就绪后淡出，避免看到日期跳动）
+
+    private func tryDismissSplash() {
+        guard showSplash, calendarReady, weatherSettled else { return }
+        dismissSplash()
+    }
+
+    private func dismissSplash() {
+        guard showSplash else { return }
+        withAnimation(.easeOut(duration: 0.35)) {
+            showSplash = false
+        }
+    }
+
+    private var splashView: some View {
+        GeometryReader { geo in
+            let u = min(geo.size.width, geo.size.height)
+            let info = LunarCalendar.info(for: today)
+            ZStack {
+                Color.appCard
+                VStack(spacing: u * 0.018) {
+                    Text("日历助手")
+                        .font(.system(size: u * 0.052, weight: .light))
+                        .foregroundColor(.appInk)
+                    Rectangle()
+                        .fill(Color.appRed)
+                        .frame(width: u * 0.05, height: 2)
+                    Text(splashDateText)
+                        .font(.system(size: u * 0.020))
+                        .foregroundColor(.appMuted2)
+                    if let i = info {
+                        Text("\(i.gzYear)【\(i.zodiac)年】 \(i.monthName)\(i.dayName) · 星期\(i.weekdayCN)")
+                            .font(.system(size: u * 0.016))
+                            .foregroundColor(.appMuted)
+                    }
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .appRed))
+                        .scaleEffect(1.2)
+                        .padding(.top, u * 0.03)
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .statusBarHidden(true)
+    }
+
+    private var splashDateText: String {
+        let c = Calendar.current
+        return String(format: "%d年%02d月%02d日",
+                      c.component(.year, from: today),
+                      c.component(.month, from: today),
+                      c.component(.day, from: today))
     }
 
     // MARK: - 左栏：时钟 + 天气
@@ -476,6 +550,8 @@ struct ContentView: View {
                             visibleMonthID = target
                             displayedMonth = Self.date(fromMonthID: target)
                         }
+                        calendarReady = true
+                        tryDismissSplash()
                     }
                 }
             }
