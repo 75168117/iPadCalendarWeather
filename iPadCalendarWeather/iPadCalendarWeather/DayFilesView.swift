@@ -391,11 +391,19 @@ struct FilePreview: UIViewControllerRepresentable {
     }
 }
 
-/// 带标题栏的 QuickLook 弹窗
+/// 带标题栏的 QuickLook 弹窗（标题栏可直接重命名文件）
 struct FilePreviewSheet: View {
-    let file: DayFile
-    let url: URL
     @Environment(\.dismiss) private var dismiss
+    @State private var file: DayFile
+    @State private var url: URL
+    @State private var reloadToken = UUID()
+    @State private var showRenamePrompt = false
+    @State private var draftName = ""
+
+    init(file: DayFile, url: URL) {
+        _file = State(initialValue: file)
+        _url = State(initialValue: url)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -407,6 +415,23 @@ struct FilePreviewSheet: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
+                Button {
+                    draftName = file.title
+                    showRenamePrompt = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("重命名")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundColor(DayTheme.blue)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(DayTheme.blue.opacity(0.10), in: Capsule())
+                    .overlay(Capsule().stroke(DayTheme.blue.opacity(0.30), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
                 Button {
                     dismiss()
                 } label: {
@@ -423,6 +448,7 @@ struct FilePreviewSheet: View {
             .background(DayTheme.bg)
             Rectangle().fill(DayTheme.line).frame(height: 1)
             FilePreview(url: url)
+                .id(reloadToken)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(edges: .bottom)
         }
@@ -430,5 +456,20 @@ struct FilePreviewSheet: View {
         .preferredColorScheme(.light)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+        .alert("重命名文件", isPresented: $showRenamePrompt) {
+            TextField("文件名", text: $draftName)
+            Button("取消", role: .cancel) { }
+            Button("保存") { performRename() }
+        } message: {
+            Text(file.ext.isEmpty ? "给文件起个新名字。" : "给文件起个新名字，格式保持为 .\(file.ext)。")
+        }
+    }
+
+    private func performRename() {
+        let store = DayItemsStore.shared
+        let updated = store.renameFile(file, to: draftName)
+        file = updated
+        url = store.previewURL(for: updated)
+        reloadToken = UUID()
     }
 }

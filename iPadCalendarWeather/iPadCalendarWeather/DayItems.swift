@@ -574,6 +574,8 @@ final class DayItemsStore: ObservableObject {
         let dir = fm.temporaryDirectory
             .appendingPathComponent("DayFilePreview", isDirectory: true)
             .appendingPathComponent(file.id.uuidString, isDirectory: true)
+        // 重命名后旧名字的临时副本不再需要，每次重建目录避免残留
+        try? fm.removeItem(at: dir)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         var name = Self.sanitizeFileName(file.title)
         if (name as NSString).pathExtension.isEmpty && !file.ext.isEmpty {
@@ -838,6 +840,31 @@ final class DayItemsStore: ObservableObject {
         if let f = importFile(from: url, source: .wechat) {
             NotificationCenter.default.post(name: .dayFileImported, object: f)
         }
+    }
+
+    /// 重命名文件显示名称：真实格式（扩展名）保持不变，输入里重复写的同名后缀自动去掉，
+    /// 同一日期下重名时自动追加 (2)、(3)…
+    @discardableResult
+    func renameFile(_ file: DayFile, to rawTitle: String) -> DayFile {
+        guard let idx = files.firstIndex(where: { $0.id == file.id }) else { return file }
+        var base = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let inputExt = (base as NSString).pathExtension
+        if !inputExt.isEmpty, inputExt.lowercased() == file.ext.lowercased() {
+            base = (base as NSString).deletingPathExtension
+        }
+        base = Self.sanitizeFileName(base)
+        if base.isEmpty { base = (file.title as NSString).deletingPathExtension }
+        let suffix = file.ext.isEmpty ? "" : "." + file.ext
+        let existing = Set(files.filter { $0.dateKey == file.dateKey && $0.id != file.id }.map { $0.title })
+        var candidate = base + suffix
+        if existing.contains(candidate) {
+            var n = 2
+            while existing.contains("\(base) (\(n))\(suffix)") { n += 1 }
+            candidate = "\(base) (\(n))\(suffix)"
+        }
+        files[idx].title = candidate
+        save()
+        return files[idx]
     }
 
     func deleteFile(_ file: DayFile) {

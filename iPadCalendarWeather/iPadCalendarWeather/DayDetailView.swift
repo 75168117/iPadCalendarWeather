@@ -130,6 +130,8 @@ struct DayListView: View {
     @ObservedObject private var holidays = HolidayStore.shared
     @ObservedObject private var player = RecordingPlayer.shared
     @State private var scrollProxy: ScrollViewProxy?
+    @State private var renameTarget: DayFile?
+    @State private var renameDraft = ""
 
     private let wechatGreen = Color(red: 0.027, green: 0.757, blue: 0.376)
     private let wechatInk = Color(red: 0.024, green: 0.478, blue: 0.259)
@@ -172,6 +174,23 @@ struct DayListView: View {
                     }
                     .scrollIndicators(.hidden)
                 }
+            }
+        }
+        .alert("重命名文件", isPresented: Binding(
+            get: { renameTarget != nil },
+            set: { if !$0 { renameTarget = nil } }
+        )) {
+            TextField("文件名", text: $renameDraft)
+            Button("取消", role: .cancel) { renameTarget = nil }
+            Button("保存") {
+                if let target = renameTarget {
+                    items.renameFile(target, to: renameDraft)
+                }
+                renameTarget = nil
+            }
+        } message: {
+            if let target = renameTarget {
+                Text(target.ext.isEmpty ? "给文件起个新名字。" : "给文件起个新名字，格式保持为 .\(target.ext)。")
             }
         }
     }
@@ -668,6 +687,12 @@ struct DayListView: View {
         .contentShape(Rectangle())
         .onTapGesture { onPreview(file) }
         .contextMenu {
+            Button {
+                renameDraft = file.title
+                renameTarget = file
+            } label: {
+                Label("重命名文件", systemImage: "pencil")
+            }
             Button(role: .destructive) {
                 items.deleteFile(file)
             } label: {

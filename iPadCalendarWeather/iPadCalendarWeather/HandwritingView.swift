@@ -136,13 +136,22 @@ struct HandwritingView: View {
     /// A4 逻辑纸张（宽 480，高 480 × 297 / 210 ≈ 679），所有手写文件共用这套坐标
     private let canvasSize = CGSize(width: 480, height: 679)
     private let penWidth: CGFloat = 4
-    /// A4 纸张默认比视口略大一点（四周都留出可拖动余量），进入时居中显示
-    private let paperOverscan: CGFloat = 1.18
-    private let deskColor = Color(red: 0.878, green: 0.867, blue: 0.839)
+    /// A4 纸张默认完整显示在视口正中间（四周留一点余量，可看到纸张边缘与白色桌面），可上下左右拖动
+    private let paperFitFactor: CGFloat = 0.86
+    /// 纸张边缘以外全部是白色
+    private let deskColor = Color.white
+    private let paperEdge = Color(red: 0.42, green: 0.40, blue: 0.36)
+    /// 可选笔色（浅色纸面上都能清晰显示）
     private let penColors: [UIColor] = [
         UIColor(red: 0.122, green: 0.161, blue: 0.220, alpha: 1),   // 墨黑
+        UIColor(red: 0.420, green: 0.447, blue: 0.502, alpha: 1),   // 深灰
         UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1),   // 红
-        UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1)    // 蓝
+        UIColor(red: 0.918, green: 0.345, blue: 0.047, alpha: 1),   // 橙
+        UIColor(red: 0.792, green: 0.541, blue: 0.016, alpha: 1),   // 赭黄
+        UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: 1),   // 绿
+        UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1),   // 蓝
+        UIColor(red: 0.486, green: 0.227, blue: 0.929, alpha: 1),   // 紫
+        UIColor(red: 0.573, green: 0.251, blue: 0.055, alpha: 1)    // 棕
     ]
 
     private var dateKey: String { DayFormat.dateKey(date) }
@@ -152,7 +161,7 @@ struct HandwritingView: View {
 
     private var hintText: String {
         if tool == .pan {
-            return "按住拖动可左右上下移动 A4 纸张 · 点「笔」开始书写"
+            return "按住可上下左右拖动 A4 纸张 · 点「笔」开始书写"
         }
         return "保存后可随时点开再次编辑 · 手写内容与当天日期绑定"
     }
@@ -187,7 +196,7 @@ struct HandwritingView: View {
             GeometryReader { geo in
                 let vw = max(160, geo.size.width)
                 let vh = max(120, geo.size.height)
-                let scale = max(vw / canvasSize.width, vh / canvasSize.height) * paperOverscan
+                let scale = min(vw / canvasSize.width, vh / canvasSize.height) * paperFitFactor
                 let paperW = canvasSize.width * scale
                 let paperH = canvasSize.height * scale
                 ZStack {
@@ -300,7 +309,17 @@ struct HandwritingView: View {
         .background(Color(red: 0.973, green: 0.965, blue: 0.941))
         .scaleEffect(scale)
         .frame(width: canvasSize.width * scale, height: canvasSize.height * scale)
-        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+        // 纸张边缘：一圈清晰的描边，边缘外是白色桌面
+        .overlay(
+            Rectangle()
+                .stroke(paperEdge.opacity(0.75), lineWidth: 1.5)
+        )
+        .overlay(
+            Rectangle()
+                .stroke(Color.white.opacity(0.9), lineWidth: 0.5)
+                .padding(2)
+        )
+        .shadow(color: .black.opacity(0.20), radius: 14, y: 6)
     }
 
     // MARK: 拖动画纸（把位移限制在纸张不出视口范围内）
@@ -321,8 +340,9 @@ struct HandwritingView: View {
     }
 
     private func clampOffset(_ o: CGSize, viewport: CGSize, paper: CGSize) -> CGSize {
-        let maxX = max(0, (paper.width - viewport.width) / 2)
-        let maxY = max(0, (paper.height - viewport.height) / 2)
+        // 纸张完整显示在视口内时，允许从居中位置一直拖到贴住视口任意一边（不拖出屏幕）
+        let maxX = abs(paper.width - viewport.width) / 2
+        let maxY = abs(paper.height - viewport.height) / 2
         return CGSize(width: min(max(o.width, -maxX), maxX),
                       height: min(max(o.height, -maxY), maxY))
     }
