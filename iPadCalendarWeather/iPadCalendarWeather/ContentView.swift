@@ -99,6 +99,7 @@ struct ContentView: View {
     @StateObject private var store = WeatherStore()
     @ObservedObject private var dayItems = DayItemsStore.shared
     @ObservedObject private var holidays = HolidayStore.shared
+    @ObservedObject private var ringer = AlarmRinger.shared
     @State private var displayedMonth = ContentView.monthStart(of: Date())
     @State private var visibleMonthID = ContentView.monthID(for: ContentView.monthStart(of: Date()))
     @State private var today = Calendar.current.startOfDay(for: Date())
@@ -155,6 +156,11 @@ struct ContentView: View {
                     .transition(.opacity)
                     .zIndex(1)
             }
+            if let event = ringer.ringing {
+                AlarmRingingView(event: event)
+                    .transition(.opacity)
+                    .zIndex(2)
+            }
         }
         .ignoresSafeArea()
         .statusBarHidden(true)
@@ -165,6 +171,7 @@ struct ContentView: View {
             scheduleMidnightRefresh()
             HolidayStore.shared.autoCheckIfNeeded()
             DayItemsStore.shared.refreshSchedulesOnForeground()
+            AlarmRinger.shared.startMonitor()
             alarmNow = Date()
             Task {
                 await store.load()
@@ -188,6 +195,7 @@ struct ContentView: View {
                 scheduleMidnightRefresh()
                 HolidayStore.shared.autoCheckIfNeeded()
                 DayItemsStore.shared.refreshSchedulesOnForeground()
+                AlarmRinger.shared.startMonitor()
                 alarmNow = Date()
                 if Calendar.current.startOfDay(for: Date()) != today {
                     handleDayChange()
@@ -203,6 +211,13 @@ struct ContentView: View {
         .sheet(isPresented: $showCitySheet) { citySheet }
         .fullScreenCover(item: $dayDetail) { target in
             DayDetailView(date: target.date)
+        }
+        .onChange(of: ringer.ringing?.id) { newValue in
+            // 闹钟响铃时关掉正在展示的弹窗/全屏页，保证响铃界面在最上层
+            if newValue != nil {
+                dayDetail = nil
+                showCitySheet = false
+            }
         }
         .onChange(of: calendarReady) { _ in tryDismissSplash() }
         .onChange(of: weatherSettled) { _ in tryDismissSplash() }

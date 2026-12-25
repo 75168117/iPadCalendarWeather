@@ -21,6 +21,7 @@
 		A10000000000000000000046 /* HolidaySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036 /* HolidaySettingsView.swift */; };
 		A10000000000000000000047 /* RecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* RecordingView.swift */; };
 		A10000000000000000000048 /* HandwritingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* HandwritingView.swift */; };
+		A10000000000000000000049 /* AlarmRinger.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000039 /* AlarmRinger.swift */; };
 /* End PBXBuildFile section */
 /* Begin PBXFileReference section */
 		A1000000000000000000000E /* iPadCalendarWeather.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iPadCalendarWeather.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -40,6 +41,7 @@
 		A10000000000000000000036 /* HolidaySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HolidaySettingsView.swift"; sourceTree = "<group>"; };
 		A10000000000000000000037 /* RecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordingView.swift"; sourceTree = "<group>"; };
 		A10000000000000000000038 /* HandwritingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HandwritingView.swift"; sourceTree = "<group>"; };
+		A10000000000000000000039 /* AlarmRinger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AlarmRinger.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFrameworksBuildPhase section */
 		A10000000000000000000006 /* Frameworks */ = {
@@ -68,6 +70,7 @@
 				A10000000000000000000036 /* HolidaySettingsView.swift */,
 				A10000000000000000000037 /* RecordingView.swift */,
 				A10000000000000000000038 /* HandwritingView.swift */,
+				A10000000000000000000039 /* AlarmRinger.swift */,
 				A10000000000000000000016 /* Assets.xcassets */,
 				A10000000000000000000018 /* Preview Content */,
 				A10000000000000000000003 /* Products */,
@@ -170,6 +173,7 @@
 				A10000000000000000000046 /* HolidaySettingsView.swift in Sources */,
 				A10000000000000000000047 /* RecordingView.swift in Sources */,
 				A10000000000000000000048 /* HandwritingView.swift in Sources */,
+				A10000000000000000000049 /* AlarmRinger.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

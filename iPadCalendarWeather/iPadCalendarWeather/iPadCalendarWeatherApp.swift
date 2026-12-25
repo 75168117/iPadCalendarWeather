@@ -5,6 +5,7 @@ import UserNotifications
 struct iPadCalendarWeatherApp: App {
     init() {
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
+        AlarmRinger.shared.setup()
     }
 
     var body: some Scene {

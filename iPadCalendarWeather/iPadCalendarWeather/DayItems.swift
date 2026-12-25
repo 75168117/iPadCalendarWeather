@@ -311,7 +311,7 @@ final class DayItemsStore: ObservableObject {
             let content = UNMutableNotificationContent()
             content.title = alarm.displayName
             content.body = "\(DayFormat.monthDayText(fire)) \(alarm.timeText) 的闹钟"
-            content.sound = alarm.soundOn ? .default : nil
+            content.sound = alarm.soundOn ? AlarmSoundFactory.notificationSound() : nil
             content.userInfo = ["vibrate": alarm.vibrateOn, "soundOn": alarm.soundOn, "dateKey": key]
             let trigger = UNCalendarNotificationTrigger(dateMatching: triggerComps, repeats: false)
             return UNNotificationRequest(identifier: "\(base)-\(key)", content: content, trigger: trigger)
@@ -401,7 +401,7 @@ final class DayItemsStore: ObservableObject {
             let content = UNMutableNotificationContent()
             content.title = "闹钟测试"
             content.body = "这是一条 \(Int(seconds)) 秒后触发的测试提醒，听到声音并看到横幅说明闹钟可以正常响铃。"
-            content.sound = soundOn ? .default : nil
+            content.sound = soundOn ? AlarmSoundFactory.notificationSound() : nil
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, seconds), repeats: false)
             let id = "test-\(UUID().uuidString)"
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger)) { error in
@@ -497,7 +497,7 @@ final class DayItemsStore: ObservableObject {
     }
 }
 
-// MARK: - 前台展示通知（闹钟到点时 App 在前台也能响铃 + 弹横幅）
+// MARK: - 前台展示通知（闹钟到点时 App 在前台也能弹横幅；声音与震动由 AlarmRinger 负责，可在静音开关打开时照常响铃）
 
 final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationDelegate()
@@ -505,6 +505,16 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .list, .sound])
+        let identifier = notification.request.identifier
+        DispatchQueue.main.async {
+            if AlarmRinger.shared.isAlarmIdentifier(identifier) {
+                // 闹钟通知：横幅照常展示，声音交给 AlarmRinger（避免系统声音受静音开关影响）
+                AlarmRinger.shared.handleForegroundNotification(identifier: identifier)
+                completionHandler([.banner, .list])
+            } else {
+                // 其他通知（例如测试提醒）：走系统默认声音
+                completionHandler([.banner, .list, .sound])
+            }
+        }
     }
 }
