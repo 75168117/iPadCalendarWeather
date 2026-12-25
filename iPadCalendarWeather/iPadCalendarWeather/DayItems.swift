@@ -83,6 +83,9 @@ struct DayNote: Codable, Identifiable, Equatable, Hashable {
     var fileName: String         // Documents/Notes/<fileName>  (.drawing)
     var thumbName: String        // Documents/Notes/<thumbName>  (.png)
     var updatedAt: Date
+    // 画布实际尺寸（毫米），老记录没有这两个字段时按 A4 处理
+    var canvasWidthMM: Double?
+    var canvasHeightMM: Double?
 }
 
 /// 文件来源（用于列表里的来源徽标）
@@ -522,7 +525,13 @@ final class DayItemsStore: ObservableObject {
     }
 
     @discardableResult
-    func saveNote(title: String, drawingData: Data, thumbData: Data?, existing: DayNote?, dateKey: String) -> DayNote {
+    func saveNote(title: String,
+                  drawingData: Data,
+                  thumbData: Data?,
+                  existing: DayNote?,
+                  dateKey: String,
+                  canvasWidthMM: Double = 210,
+                  canvasHeightMM: Double = 297) -> DayNote {
         ensureDirs()
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         var note: DayNote
@@ -538,8 +547,12 @@ final class DayItemsStore: ObservableObject {
                            title: clean.isEmpty ? fallback : clean,
                            fileName: id.uuidString + ".drawing",
                            thumbName: id.uuidString + ".png",
-                           updatedAt: Date())
+                           updatedAt: Date(),
+                           canvasWidthMM: canvasWidthMM,
+                           canvasHeightMM: canvasHeightMM)
         }
+        note.canvasWidthMM = canvasWidthMM
+        note.canvasHeightMM = canvasHeightMM
         try? drawingData.write(to: noteDrawingURL(note), options: .atomic)
         if let thumbData = thumbData {
             try? thumbData.write(to: noteThumbURL(note), options: .atomic)
