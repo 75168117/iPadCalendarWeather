@@ -549,6 +549,13 @@ struct ContentView: View {
                     }
                 }
                 .coordinateSpace(name: "calScroll")
+                // 首次进入时若容器高度发生变化（闪屏收起、旋转等），重新把当前月贴到顶部，
+                // 保证月份标题栏始终紧贴星期栏、不出现半行错位
+                .onChange(of: geo.size.height) { _ in
+                    guard !calendarReady else { return }
+                    let target = Self.monthID(for: Date())
+                    proxy.scrollTo(target, anchor: .top)
+                }
                 .onPreferenceChange(VisibleMonthKey.self) { dict in
                     if programmaticScroll { return }
                     let topIds = dict.filter { $0.value <= 1 }
@@ -601,10 +608,10 @@ struct ContentView: View {
             Text("\(year)年\(month)月")
                 .font(.system(size: u * 0.0145, weight: .medium))
                 .foregroundColor(.appMuted2)
+                .frame(maxWidth: .infinity)
                 .frame(height: titleH)
             gridView(cells: cs, rows: rows, rowH: rowH, u: u)
                 .frame(height: rowH * CGFloat(rows))
-                .padding(.bottom, 1)
         }
         .background(
             GeometryReader { gp in
@@ -698,9 +705,10 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                         if hasAlarm {
+                            // 负内边距：让角标紧贴格子左上角并轻微压住网格线
                             alarmBadge(u: u)
-                                .padding(.top, u * 0.0015)
-                                .padding(.leading, u * 0.002)
+                                .padding(.top, -u * 0.0025)
+                                .padding(.leading, -u * 0.0025)
                         }
                     }
                     .contentShape(Rectangle())
