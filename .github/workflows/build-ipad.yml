@@ -12,6 +12,8 @@ on:
 jobs:
   build:
     runs-on: macos-15-intel
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -55,3 +57,12 @@ jobs:
           name: iPadCalendarWeather-ipa
           path: iPadCalendarWeather/iPadCalendarWeather.ipa
           retention-days: 30
+
+      - name: Publish IPA to latest release (easy download without login)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create latest --repo "$GITHUB_REPOSITORY" --title "最新构建（未签名 IPA）" \
+              --notes "由 GitHub Actions 自动构建的未签名 IPA，下载后用 Sideloadly 自签安装。"
+          gh release upload latest iPadCalendarWeather/iPadCalendarWeather.ipa --repo "$GITHUB_REPOSITORY" --clobber
