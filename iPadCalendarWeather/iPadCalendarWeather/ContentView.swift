@@ -1056,13 +1056,40 @@ struct ContentView: View {
     }
 
     private func enterMultiSelect() {
+        let keep = anchorMonthID ?? visibleMonthID
         multiSelectedKeys.removeAll()
         multiSelectMode = true
+        reanchorMonth(keep)
     }
 
     private func exitMultiSelect() {
+        let keep = anchorMonthID ?? visibleMonthID
         multiSelectMode = false
         multiSelectedKeys.removeAll()
+        reanchorMonth(keep)
+    }
+
+    /// 进入/退出多选时操作条出现或消失，日历区域高度会变化，LazyVStack 里的月份高度跟着变，
+    /// 滚动偏移会漂移。这里把进入前停留的月份重新贴回顶部，保证点「多选」不会跳回本月。
+    private func reanchorMonth(_ target: Int) {
+        let id = min(max(target, Self.minMonthID), Self.maxMonthID)
+        programmaticScroll = true
+        anchorMonthID = id
+        visibleMonthID = id
+        displayedMonth = Self.date(fromMonthID: id)
+        let proxy = scrollProxy
+        for delay in [0.02, 0.10, 0.24] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                proxy?.scrollTo(id, anchor: .top)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+            programmaticScroll = false
+            if visibleMonthID != id {
+                visibleMonthID = id
+                displayedMonth = Self.date(fromMonthID: id)
+            }
+        }
     }
 
     private func toggleMultiSelection(_ date: Date) {
