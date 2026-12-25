@@ -119,7 +119,11 @@ struct ContentView: View {
     /// 多选这组的颜色（默认蓝，对应 DayMarkPalette 下标 3）和别名（实时显示在日历格子里）
     @State private var multiColorIndex = 3
     @State private var multiAlias = ""
+    /// 正在多选模式里编辑的已有标记（nil 表示新建）
+    @State private var multiEditingMark: DayMark?
     @FocusState private var multiAliasFocused: Bool
+    /// 滚动定位的令牌：后发起的滚动会作废旧的重试/收尾定时器
+    @State private var scrollToken = 0
     @State private var markEditorContext: MarkEditorContext?
     @State private var showMarkList = false
     @State private var citySearch = ""
@@ -237,12 +241,19 @@ struct ContentView: View {
                             onDelete: nil)
         }
         .sheet(isPresented: $showMarkList) {
-            MarkListSheet(store: marks) {
-                showMarkList = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    enterMultiSelect()
-                }
-            }
+            MarkListSheet(store: marks,
+                          onCreateNew: {
+                              showMarkList = false
+                              DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                  enterMultiSelect()
+                              }
+                          },
+                          onEdit: { mark in
+                              showMarkList = false
+                              DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                  enterMultiSelect(editing: mark)
+                              }
+                          })
         }
         .fullScreenCover(item: $dayDetail) { target in
             DayDetailView(date: target.date)
@@ -506,7 +517,7 @@ struct ContentView: View {
             HStack(alignment: .center) {
                 HStack(spacing: u * 0.008) {
                     if multiSelectMode {
-                        Text(multiSelectedKeys.isEmpty ? "选择多个日期" : "已选 \(multiSelectedKeys.count) 天")
+                        Text(multiHeaderText)
                             .font(.system(size: u * 0.019, weight: .bold))
                             .foregroundColor(multiGroupColor)
                         Text(multiSelectionSummary)
@@ -587,6 +598,13 @@ struct ContentView: View {
     /// 当前多选这组的颜色
     private var multiGroupColor: Color { DayMarkPalette.color(multiColorIndex) }
 
+    private var multiHeaderText: String {
+        if multiEditingMark != nil {
+            return "编辑标记 · \(multiSelectedKeys.count) 天"
+        }
+        return multiSelectedKeys.isEmpty ? "选择多个日期" : "已选 \(multiSelectedKeys.count) 天"
+    }
+
     private var sortedMultiKeys: [String] { multiSelectedKeys.sorted() }
 
     /// 多选模式下的组条：颜色圆点 · 别名输入框 · 清空/取消/保存标记；第二行是已选日期 chips（点 × 移除）
@@ -655,7 +673,7 @@ struct ContentView: View {
                 Button {
                     saveMultiMark()
                 } label: {
-                    Text("保存标记")
+                    Text(multiEditingMark == nil ? "保存标记" : "保存修改")
                         .font(.system(size: u * 0.0145, weight: .bold))
                         .foregroundColor(.white)
                         .padding(.horizontal, u * 0.012)
@@ -667,12 +685,14 @@ struct ContentView: View {
                 .disabled(multiSelectedKeys.isEmpty)
             }
 
+            // 第二行固定高度（空提示 / 日期 chips 高度一致），避免选中第一天的瞬间组条变高、日历重排
             if sortedMultiKeys.isEmpty {
                 Text("点日历里的日期开始选择，可翻月选择多天")
                     .font(.system(size: u * 0.0125))
                     .foregroundColor(.appMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, u * 0.002)
+                    .frame(height: u * 0.027)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: u * 0.005) {
@@ -680,8 +700,8 @@ struct ContentView: View {
                             multiChip(key, color: gc, u: u)
                         }
                     }
-                    .padding(.vertical, 1)
                 }
+                .frame(height: u * 0.027)
             }
         }
         .padding(.horizontal, u * 0.010)
@@ -766,7 +786,14 @@ struct ContentView: View {
                 // 首次进入时若容器高度发生变化（闪屏收起、旋转等），重新把当前月贴到顶部，
                 // 保证月份标题栏始终紧贴星期栏、不出现半行错位
                 .onChange(of: geo.size.height) { _ in
-                    guard !calendarReady else { return }
+                    if calendarReady {
+                        // 多选操作条出现/消失会让日历区域高度变化、每个月的行高跟着变，
+                        // 内容偏移会漂移；正在定位（或刚切换多选）时把当前月重新贴回顶部
+                        if programmaticScroll, let target = anchorMonthID {
+                            DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
+                        }
+                        return
+                    }
                     let target = Self.monthID(for: Date())
                     proxy.scrollTo(target, anchor: .top)
                 }
@@ -774,14 +801,7 @@ struct ContentView: View {
                     // 退到后台/返回前台的过程中系统会重排布局并上报无效坐标，
                     // 此时忽略，避免显示的月份被改成 1950 年 1 月
                     guard scenePhase == .active, !programmaticScroll else { return }
-                    let topIds = dict.filter { $0.value <= 1 }
-                    let best: Int?
-                    if let b = topIds.max(by: { $0.value < $1.value }) {
-                        best = b.key
-                    } else {
-                        best = dict.min(by: { abs($0.value) < abs($1.value) })?.key
-                    }
-                    guard let id = best, id >= Self.minMonthID, id <= Self.maxMonthID else { return }
+                    guard let id = Self.topVisibleMonth(dict) else { return }
                     anchorMonthID = id
                     guard id != visibleMonthID else { return }
                     visibleMonthID = id
@@ -1197,6 +1217,7 @@ struct ContentView: View {
 
     private func enterMultiSelect() {
         let keep = anchorMonthID ?? visibleMonthID
+        multiEditingMark = nil
         multiSelectedKeys.removeAll()
         multiAlias = ""
         multiColorIndex = 3
@@ -1205,23 +1226,44 @@ struct ContentView: View {
         reanchorMonth(keep)
     }
 
+    /// 从「标记」列表点「编辑」进入多选编辑状态：带入该标记的日期、别名和颜色，直接在主界面上改
+    private func enterMultiSelect(editing mark: DayMark) {
+        multiEditingMark = mark
+        multiSelectedKeys = Set(mark.dateKeys)
+        multiColorIndex = max(0, min(DayMarkPalette.colors.count - 1, mark.colorIndex))
+        multiAlias = mark.title
+        multiAliasFocused = false
+        multiSelectMode = true
+        // 定位到这个标记里第一个日期所在的月份，方便直接看到被选中的日期
+        var target = anchorMonthID ?? visibleMonthID
+        if let firstKey = mark.dateKeys.sorted().first,
+           let d = DayFormat.date(fromKey: firstKey) {
+            target = Self.monthID(for: d)
+        }
+        reanchorMonth(target)
+    }
+
     private func exitMultiSelect() {
         let keep = anchorMonthID ?? visibleMonthID
         multiSelectMode = false
+        multiEditingMark = nil
         multiSelectedKeys.removeAll()
         multiAlias = ""
         multiAliasFocused = false
         reanchorMonth(keep)
     }
 
-    /// 把当前多选的日期和别名保存成一个标记（别名留空时用「未命名标记」）
+    /// 保存当前多选：新建一个标记，或更新正在编辑的标记（别名留空时用「未命名标记」）
     private func saveMultiMark() {
         let keys = multiSelectedKeys.sorted()
         guard !keys.isEmpty else { return }
         let clean = multiAlias.trimmingCharacters(in: .whitespacesAndNewlines)
-        marks.addMark(title: clean.isEmpty ? "未命名标记" : clean,
-                      dateKeys: keys,
-                      colorIndex: multiColorIndex)
+        let title = clean.isEmpty ? "未命名标记" : clean
+        if let editing = multiEditingMark {
+            marks.updateMark(editing, title: title, dateKeys: keys, colorIndex: multiColorIndex)
+        } else {
+            marks.addMark(title: title, dateKeys: keys, colorIndex: multiColorIndex)
+        }
         exitMultiSelect()
     }
 
@@ -1229,23 +1271,37 @@ struct ContentView: View {
     /// 滚动偏移会漂移。这里把进入前停留的月份重新贴回顶部，保证点「多选」不会跳回本月。
     private func reanchorMonth(_ target: Int) {
         let id = min(max(target, Self.minMonthID), Self.maxMonthID)
+        scrollToken += 1
+        let token = scrollToken
         programmaticScroll = true
         anchorMonthID = id
         visibleMonthID = id
         displayedMonth = Self.date(fromMonthID: id)
         let proxy = scrollProxy
-        for delay in [0.02, 0.10, 0.24] {
+        // 高度变化后的布局可能分多个 runloop 才稳定，多点重试（高度再变化时 onChange 里还会补一次）
+        for delay in [0.02, 0.08, 0.18, 0.34, 0.55] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                proxy?.scrollTo(id, anchor: .top)
+                guard scrollToken == token else { return }
+                withTransaction(Transaction(animation: nil)) {
+                    proxy?.scrollTo(id, anchor: .top)
+                }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+            guard scrollToken == token else { return }
             programmaticScroll = false
             if visibleMonthID != id {
                 visibleMonthID = id
                 displayedMonth = Self.date(fromMonthID: id)
             }
         }
+    }
+
+    /// 当前停在哪个「月」：取顶部附近离滚动顶部最近的月份（各月页面高度不同，不能用「minY ≤ 1 里最大者」，
+    /// 否则 scrollTo 后目标月偏移比 0 大 1~2pt 时会被误判成上一个月，多选重定位时就会跳到上个月）
+    private static func topVisibleMonth(_ dict: [Int: CGFloat]) -> Int? {
+        let valid = dict.filter { $0.key >= minMonthID && $0.key <= maxMonthID }
+        return valid.min(by: { abs($0.value) < abs($1.value) })?.key
     }
 
     private func toggleMultiSelection(_ date: Date) {
@@ -1369,14 +1425,18 @@ struct ContentView: View {
     }
 
     private func scrollToMonth(_ target: Int) {
+        let id = min(max(target, Self.minMonthID), Self.maxMonthID)
+        scrollToken += 1
+        let token = scrollToken
         programmaticScroll = true
-        anchorMonthID = target
-        visibleMonthID = target
-        displayedMonth = Self.date(fromMonthID: target)
+        anchorMonthID = id
+        visibleMonthID = id
+        displayedMonth = Self.date(fromMonthID: id)
         withAnimation(.easeOut(duration: 0.16)) {
-            scrollProxy?.scrollTo(target, anchor: .top)
+            scrollProxy?.scrollTo(id, anchor: .top)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            guard scrollToken == token else { return }
             programmaticScroll = false
         }
     }
@@ -1390,16 +1450,20 @@ struct ContentView: View {
             target = Self.monthID(for: Date())
         }
         anchorMonthID = target
+        scrollToken += 1
+        let token = scrollToken
         programmaticScroll = true
         visibleMonthID = target
         displayedMonth = Self.date(fromMonthID: target)
         let proxy = scrollProxy
         for delay in [0.05, 0.25, 0.55] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard scrollToken == token else { return }
                 proxy?.scrollTo(target, anchor: .top)
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            guard scrollToken == token else { return }
             programmaticScroll = false
             if visibleMonthID != target {
                 visibleMonthID = target
@@ -1695,9 +1759,10 @@ struct MarkEditorSheet: View {
 struct MarkListSheet: View {
     @ObservedObject var store: DayMarksStore
     let onCreateNew: () -> Void
+    /// 点「编辑」：关闭列表后回到主界面多选编辑状态（带入该标记的日期/别名/颜色）
+    var onEdit: (DayMark) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
-    @State private var editorContext: MarkEditorContext?
     @State private var pendingDelete: DayMark?
 
     private var sortedMarks: [DayMark] {
@@ -1777,19 +1842,6 @@ struct MarkListSheet: View {
         }
         .background(Color.appCard.ignoresSafeArea())
         .preferredColorScheme(.light)
-        .sheet(item: $editorContext) { ctx in
-            MarkEditorSheet(dateKeys: ctx.dateKeys,
-                            existing: ctx.existing,
-                            onSave: { title, keys, colorIdx in
-                                guard let existing = ctx.existing else { return }
-                                store.updateMark(existing, title: title, dateKeys: keys, colorIndex: colorIdx)
-                            },
-                            onDelete: ctx.existing == nil ? nil : {
-                                if let existing = ctx.existing {
-                                    store.deleteMark(existing)
-                                }
-                            })
-        }
         .alert("删除这个标记？",
                isPresented: Binding(get: { pendingDelete != nil },
                                     set: { if !$0 { pendingDelete = nil } })) {
@@ -1822,7 +1874,8 @@ struct MarkListSheet: View {
             }
             Spacer(minLength: 8)
             Button {
-                editorContext = MarkEditorContext(dateKeys: mark.dateKeys, existing: mark)
+                dismiss()
+                onEdit(mark)
             } label: {
                 Text("编辑")
                     .font(.system(size: 14, weight: .medium))
