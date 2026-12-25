@@ -137,6 +137,12 @@ struct HandwritingView: View {
     private let canvasSize = CGSize(width: 480, height: 679)
     /// 逻辑坐标 480 对应实际 210mm，笔迹约 0.85mm 粗
     private let penWidth: CGFloat = 2.0
+    /// 手写区域（210mm × 297mm）外圈再留 10mm 空白，拖动时看到空白与外框就知道到了纸张边缘
+    private var marginLogical: CGFloat { canvasSize.width * (10.0 / 210.0) }
+    private var paperOuterSize: CGSize {
+        CGSize(width: canvasSize.width + marginLogical * 2,
+               height: canvasSize.height + marginLogical * 2)
+    }
     /// 纸张边缘以外全部是白色
     private let deskColor = Color.white
     private let paperEdge = Color(red: 0.42, green: 0.40, blue: 0.36)
@@ -160,7 +166,7 @@ struct HandwritingView: View {
 
     private var hintText: String {
         if tool == .pan {
-            return "当前默认拖动模式：按住可上下左右移动 A4 纸 · 点「笔」开始书写"
+            return "当前默认拖动模式：按住可上下左右移动 A4 纸（四周留 10mm 空白到边缘）· 点「笔」开始书写"
         }
         return "A4 实际大小 · 再点一次「笔」/「橡皮」可回到拖动"
     }
@@ -222,8 +228,8 @@ struct HandwritingView: View {
                 let vw = max(160, geo.size.width)
                 let vh = max(120, geo.size.height)
                 let scale = actualA4Scale
-                let paperW = canvasSize.width * scale
-                let paperH = canvasSize.height * scale
+                let paperW = paperOuterSize.width * scale
+                let paperH = paperOuterSize.height * scale
                 ZStack {
                     deskColor
                     paper(scale: scale)
@@ -331,9 +337,11 @@ struct HandwritingView: View {
                 .allowsHitTesting(false)
         }
         .frame(width: canvasSize.width, height: canvasSize.height)
+        // 手写区域四周加 10mm 空白，作为到边缘的提示
+        .padding(marginLogical)
         .background(Color(red: 0.973, green: 0.965, blue: 0.941))
         .scaleEffect(scale)
-        .frame(width: canvasSize.width * scale, height: canvasSize.height * scale)
+        .frame(width: paperOuterSize.width * scale, height: paperOuterSize.height * scale)
         // 纸张边缘：一圈清晰的描边，边缘外是白色桌面
         .overlay(
             Rectangle()
