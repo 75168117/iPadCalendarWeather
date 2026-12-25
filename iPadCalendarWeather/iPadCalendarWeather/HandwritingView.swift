@@ -43,7 +43,7 @@ struct HandwritingCanvas: UIViewRepresentable {
         let view = PKCanvasView()
         view.drawing = drawing
         view.drawingPolicy = .anyInput
-        view.backgroundColor = UIColor(red: 0.973, green: 0.965, blue: 0.941, alpha: 1)
+        view.backgroundColor = .white
         view.isOpaque = true
         view.delegate = context.coordinator
         view.tool = makeTool()
@@ -185,25 +185,224 @@ struct HandwritingCanvas: UIViewRepresentable {
     }
 }
 
-// MARK: - 点阵纸纹理（间距按毫米换算，不同画布尺寸下格子实际大小一致）
+// MARK: - 画布格式（默认白纸；可选点阵 / 横线 / 作文格式 / 稿纸格式）
+// 所有几何尺寸都以毫米为单位生成 CGPath，渲染时按「当前纸张宽度对应的屏幕逻辑宽度」统一缩放，
+// 这样不同画布尺寸、不同格式下格子实际物理大小保持一致。
 
-struct DotPatternView: View {
-    let step: CGFloat
+enum PaperFormat: String, CaseIterable, Identifiable, Codable {
+    case plain
+    case dots
+    case ruled
+    case essay
+    case manuscript
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .plain:      return "白纸"
+        case .dots:       return "点阵"
+        case .ruled:      return "横线"
+        case .essay:      return "作文格式"
+        case .manuscript: return "稿纸格式"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .plain:      return "纯白画布，默认格式"
+        case .dots:       return "浅灰点阵，间距 8mm"
+        case .ruled:      return "横线，行距 9mm"
+        case .essay:      return "红色田字格，每格 10mm，适合写作文"
+        case .manuscript: return "绿色方格稿纸，每格 8.5mm"
+        }
+    }
+}
+
+struct PaperPatternShape {
+    let path: CGPath
+    let color: UIColor
+    let lineWidth: CGFloat   // 毫米
+    let dash: [CGFloat]      // 毫米
+    let filled: Bool
+}
+
+enum PaperPatternGeometry {
+    static func shapes(format: PaperFormat, widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        guard widthMM > 1, heightMM > 1 else { return [] }
+        switch format {
+        case .plain:      return []
+        case .dots:       return dotShapes(widthMM: widthMM, heightMM: heightMM)
+        case .ruled:      return ruledShapes(widthMM: widthMM, heightMM: heightMM)
+        case .essay:      return essayShapes(widthMM: widthMM, heightMM: heightMM)
+        case .manuscript: return manuscriptShapes(widthMM: widthMM, heightMM: heightMM)
+        }
+    }
+
+    private static func dotShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        let step: CGFloat = 8
+        let radius: CGFloat = 0.28
+        let path = CGMutablePath()
+        var y = step / 2
+        while y < heightMM {
+            var x = step / 2
+            while x < widthMM {
+                path.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+                x += step
+            }
+            y += step
+        }
+        return [PaperPatternShape(path: path,
+                                  color: UIColor(white: 0.30, alpha: 0.35),
+                                  lineWidth: 0, dash: [], filled: true)]
+    }
+
+    private static func ruledShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        let step: CGFloat = 9
+        let top: CGFloat = 9
+        let bottom: CGFloat = 9
+        let path = CGMutablePath()
+        var y = top
+        while y <= heightMM - bottom + 0.01 {
+            path.move(to: CGPoint(x: 0, y: y))
+            path.addLine(to: CGPoint(x: widthMM, y: y))
+            y += step
+        }
+        return [PaperPatternShape(path: path,
+                                  color: UIColor(red: 0.45, green: 0.56, blue: 0.72, alpha: 0.60),
+                                  lineWidth: 0.25, dash: [], filled: false)]
+    }
+
+    /// 作文格式：红色田字格（方格 + 虚线十字），行与行之间留空隙
+    private static func essayShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        let cell: CGFloat = 10
+        let gap: CGFloat = 3.5
+        let side: CGFloat = 12
+        let top: CGFloat = 14
+        let bottom: CGFloat = 12
+        let cols = max(1, Int((widthMM - side * 2) / cell))
+        let gridW = CGFloat(cols) * cell
+        let x0 = (widthMM - gridW) / 2
+        let outer = CGMutablePath()
+        let inner = CGMutablePath()
+        var y = top
+        while y + cell <= heightMM - bottom + 0.01 {
+            for c in 0..<cols {
+                let x = x0 + CGFloat(c) * cell
+                outer.addRect(CGRect(x: x, y: y, width: cell, height: cell))
+                inner.move(to: CGPoint(x: x + cell / 2, y: y))
+                inner.addLine(to: CGPoint(x: x + cell / 2, y: y + cell))
+                inner.move(to: CGPoint(x: x, y: y + cell / 2))
+                inner.addLine(to: CGPoint(x: x + cell, y: y + cell / 2))
+            }
+            y += cell + gap
+        }
+        let red = UIColor(red: 0.80, green: 0.28, blue: 0.28, alpha: 0.62)
+        return [
+            PaperPatternShape(path: outer, color: red, lineWidth: 0.22, dash: [], filled: false),
+            PaperPatternShape(path: inner, color: red.withAlphaComponent(0.36),
+                              lineWidth: 0.16, dash: [1.1, 1.1], filled: false)
+        ]
+    }
+
+    /// 稿纸格式：绿色连续方格，整张纸面铺满
+    private static func manuscriptShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        let cell: CGFloat = 8.5
+        let side: CGFloat = 12
+        let top: CGFloat = 12
+        let bottom: CGFloat = 12
+        let cols = max(1, Int((widthMM - side * 2) / cell))
+        let rows = max(1, Int((heightMM - top - bottom) / cell))
+        let gridW = CGFloat(cols) * cell
+        let gridH = CGFloat(rows) * cell
+        let x0 = (widthMM - gridW) / 2
+        let y0 = (heightMM - gridH) / 2
+        let grid = CGMutablePath()
+        for c in 0...cols {
+            let x = x0 + CGFloat(c) * cell
+            grid.move(to: CGPoint(x: x, y: y0))
+            grid.addLine(to: CGPoint(x: x, y: y0 + gridH))
+        }
+        for r in 0...rows {
+            let y = y0 + CGFloat(r) * cell
+            grid.move(to: CGPoint(x: x0, y: y))
+            grid.addLine(to: CGPoint(x: x0 + gridW, y: y))
+        }
+        let border = CGMutablePath()
+        border.addRect(CGRect(x: x0, y: y0, width: gridW, height: gridH))
+        let green = UIColor(red: 0.10, green: 0.52, blue: 0.34, alpha: 0.62)
+        return [
+            PaperPatternShape(path: grid, color: green.withAlphaComponent(0.45),
+                              lineWidth: 0.18, dash: [], filled: false),
+            PaperPatternShape(path: border, color: green,
+                              lineWidth: 0.38, dash: [], filled: false)
+        ]
+    }
+}
+
+/// SwiftUI 画布格式底纹（铺在手写画布下面，不参与点击）
+struct PaperPatternView: View {
+    let format: PaperFormat
+    let widthMM: CGFloat
+    let heightMM: CGFloat
 
     var body: some View {
         Canvas { context, size in
-            let dotSize = step * 0.09
-            var y: CGFloat = step / 2
-            while y < size.height {
-                var x: CGFloat = step / 2
-                while x < size.width {
-                    let rect = CGRect(x: x - dotSize / 2, y: y - dotSize / 2, width: dotSize, height: dotSize)
-                    context.fill(Path(ellipseIn: rect), with: .color(Color.black.opacity(0.1)))
-                    x += step
+            guard size.width > 1, widthMM > 1 else { return }
+            let p = size.width / widthMM
+            var transform = CGAffineTransform(scaleX: p, y: p)
+            for shape in PaperPatternGeometry.shapes(format: format, widthMM: widthMM, heightMM: heightMM) {
+                guard let scaled = shape.path.copy(using: &transform) else { continue }
+                let path = Path(scaled)
+                if shape.filled {
+                    context.fill(path, with: .color(Color(uiColor: shape.color)))
+                } else {
+                    context.stroke(path,
+                                   with: .color(Color(uiColor: shape.color)),
+                                   style: StrokeStyle(lineWidth: max(0.35, shape.lineWidth * p),
+                                                      lineCap: .butt,
+                                                      lineJoin: .miter,
+                                                      dash: shape.dash.map { $0 * p }))
                 }
-                y += step
             }
         }
+    }
+}
+
+/// 缩略图生成时把同样的底纹画进 PNG
+enum PaperPatternRenderer {
+    static func draw(format: PaperFormat, widthMM: CGFloat, heightMM: CGFloat, in cg: CGContext, size: CGSize) {
+        guard size.width > 1, widthMM > 1 else { return }
+        let p = size.width / widthMM
+        var transform = CGAffineTransform(scaleX: p, y: p)
+        cg.saveGState()
+        for shape in PaperPatternGeometry.shapes(format: format, widthMM: widthMM, heightMM: heightMM) {
+            guard let scaled = shape.path.copy(using: &transform) else { continue }
+            cg.addPath(scaled)
+            if shape.filled {
+                cg.setFillColor(shape.color.cgColor)
+                cg.fillPath()
+            } else {
+                cg.setStrokeColor(shape.color.cgColor)
+                cg.setLineWidth(max(0.35, shape.lineWidth * p))
+                cg.setLineDash(phase: 0, lengths: shape.dash.map { $0 * p })
+                cg.strokePath()
+            }
+        }
+        cg.restoreGState()
+    }
+}
+
+/// 格式选择列表里的迷你预览
+struct PaperPatternPreview: View {
+    let format: PaperFormat
+
+    var body: some View {
+        PaperPatternView(format: format, widthMM: 210, heightMM: 297)
+            .background(Color.white)
+            .frame(width: 38, height: 54)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.black.opacity(0.18), lineWidth: 1))
     }
 }
 
@@ -265,6 +464,8 @@ struct HandwritingView: View {
     /// 纸张尺寸（毫米），默认 A4，可修改；修改后保存到该手写记录里
     @State private var paperWidthMM: CGFloat = PaperSizes.defaultWidth
     @State private var paperHeightMM: CGFloat = PaperSizes.defaultHeight
+    /// 画布格式，默认白纸，可改成点阵 / 横线 / 作文格式 / 稿纸格式，同样保存到该手写记录里
+    @State private var paperFormat: PaperFormat = .plain
     /// 纸张相对视口中心的位移（进入时居中为 .zero，可上下左右拖动查看整张纸）
     @State private var panOffset: CGSize = .zero
     @State private var dragStartOffset: CGSize = .zero
@@ -279,10 +480,6 @@ struct HandwritingView: View {
     /// 笔迹实际粗细约 0.85mm（换算成逻辑坐标）
     private var penWidth: CGFloat {
         logicalWidth * (0.85 / paperWidthMM)
-    }
-    /// 点阵间距实际约 8mm（换算成逻辑坐标）
-    private var dotStep: CGFloat {
-        logicalWidth * (8.0 / paperWidthMM)
     }
     /// 手写区域外圈再留 10mm 空白，拖动时看到空白与外框就知道到了纸张边缘
     private var marginLogical: CGFloat { logicalWidth * (10.0 / paperWidthMM) }
@@ -406,7 +603,9 @@ struct HandwritingView: View {
         .sheet(isPresented: $showSizeSheet) {
             CanvasSizeSheet(currentWidth: paperWidthMM,
                             currentHeight: paperHeightMM,
-                            onApply: { w, h in applyPaperSize(w, h) })
+                            currentFormat: paperFormat,
+                            onApply: { w, h in applyPaperSize(w, h) },
+                            onSelectFormat: { fmt in paperFormat = fmt })
         }
         .alert("保存手写文件", isPresented: $showNamePrompt) {
             TextField("文件名", text: $draftName)
@@ -451,6 +650,9 @@ struct HandwritingView: View {
             }
             toolbarDivider
             toolButton("画布 \(PaperSizes.label(for: paperWidthMM, height: paperHeightMM))", active: false) {
+                showSizeSheet = true
+            }
+            toolButton("格式 \(paperFormat.title)", active: false) {
                 showSizeSheet = true
             }
             Spacer(minLength: 0)
@@ -503,14 +705,16 @@ struct HandwritingView: View {
                                   isHoldDragging = false
                               })
                 .frame(width: canvasSize.width, height: canvasSize.height)
-            DotPatternView(step: dotStep)
+            PaperPatternView(format: paperFormat,
+                             widthMM: paperWidthMM,
+                             heightMM: paperHeightMM)
                 .frame(width: canvasSize.width, height: canvasSize.height)
                 .allowsHitTesting(false)
         }
         .frame(width: canvasSize.width, height: canvasSize.height)
         // 手写区域四周加 10mm 空白，作为到边缘的提示
         .padding(marginLogical)
-        .background(Color(red: 0.973, green: 0.965, blue: 0.941))
+        .background(Color.white)
         .scaleEffect(scale)
         .frame(width: paperOuterSize.width * scale, height: paperOuterSize.height * scale)
         // 纸张边缘：一圈清晰的描边，边缘外是白色桌面
@@ -584,6 +788,9 @@ struct HandwritingView: View {
             paperWidthMM = CGFloat(w)
             paperHeightMM = CGFloat(h)
         }
+        if let raw = note.paperFormat, let fmt = PaperFormat(rawValue: raw) {
+            paperFormat = fmt
+        }
         guard let data = try? Data(contentsOf: DayItemsStore.shared.noteDrawingURL(note)),
               let saved = try? PKDrawing(data: data) else { return }
         drawing = saved
@@ -612,7 +819,8 @@ struct HandwritingView: View {
                                   existing: existing,
                                   dateKey: dateKey,
                                   canvasWidthMM: Double(paperWidthMM),
-                                  canvasHeightMM: Double(paperHeightMM))
+                                  canvasHeightMM: Double(paperHeightMM),
+                                  paperFormat: paperFormat.rawValue)
         onSaved(note)
     }
 
@@ -626,8 +834,14 @@ struct HandwritingView: View {
         format.opaque = true
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let composed = renderer.image { ctx in
-            UIColor(red: 0.973, green: 0.965, blue: 0.941, alpha: 1).setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
+            let cg = ctx.cgContext
+            UIColor.white.setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+            PaperPatternRenderer.draw(format: paperFormat,
+                                      widthMM: paperWidthMM,
+                                      heightMM: paperHeightMM,
+                                      in: cg,
+                                      size: size)
             scaled.draw(in: CGRect(origin: .zero, size: size))
         }
         return composed.pngData()
@@ -639,21 +853,26 @@ struct HandwritingView: View {
 struct CanvasSizeSheet: View {
     let currentWidth: CGFloat
     let currentHeight: CGFloat
+    let currentFormat: PaperFormat
     let onApply: (CGFloat, CGFloat) -> Void
+    let onSelectFormat: (PaperFormat) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var customW = ""
     @State private var customH = ""
     @State private var errorText: String?
+    @State private var selectedFormat: PaperFormat?
+
+    private var activeFormat: PaperFormat { selectedFormat ?? currentFormat }
 
     private var currentLabel: String {
-        "\(PaperSizePreset.mmText(currentWidth)) × \(PaperSizePreset.mmText(currentHeight)) mm"
+        "\(PaperSizePreset.mmText(currentWidth)) × \(PaperSizePreset.mmText(currentHeight)) mm · \(currentFormat.title)"
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Text("画布大小")
+                Text("画布设置")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(DayTheme.text)
                 Spacer(minLength: 8)
@@ -677,6 +896,18 @@ struct CanvasSizeSheet: View {
                         .font(.system(size: 13))
                         .foregroundColor(DayTheme.text2)
                         .padding(.top, 4)
+
+                    Text("画布格式")
+                        .font(.system(size: 12, weight: .bold))
+                        .kerning(0.4)
+                        .foregroundColor(DayTheme.text2)
+
+                    DayCard {
+                        ForEach(Array(PaperFormat.allCases.enumerated()), id: \.element.id) { idx, fmt in
+                            formatRow(fmt)
+                            if idx < PaperFormat.allCases.count - 1 { DayDivider() }
+                        }
+                    }
 
                     Text("标准尺寸")
                         .font(.system(size: 12, weight: .bold))
@@ -763,6 +994,36 @@ struct CanvasSizeSheet: View {
             customW = PaperSizePreset.mmText(currentWidth)
             customH = PaperSizePreset.mmText(currentHeight)
         }
+    }
+
+    private func formatRow(_ format: PaperFormat) -> some View {
+        let selected = format == activeFormat
+        return Button {
+            selectedFormat = format
+            onSelectFormat(format)
+        } label: {
+            HStack(spacing: 12) {
+                PaperPatternPreview(format: format)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(format.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(DayTheme.text)
+                    Text(format.detail)
+                        .font(.system(size: 12))
+                        .foregroundColor(DayTheme.text3)
+                }
+                Spacer(minLength: 8)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundColor(DayTheme.blue)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func presetRow(_ preset: PaperSizePreset) -> some View {

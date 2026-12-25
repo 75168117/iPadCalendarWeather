@@ -86,6 +86,8 @@ struct DayNote: Codable, Identifiable, Equatable, Hashable {
     // 画布实际尺寸（毫米），老记录没有这两个字段时按 A4 处理
     var canvasWidthMM: Double?
     var canvasHeightMM: Double?
+    // 画布格式（plain / dots / ruled / essay / manuscript），老记录没有时按白纸处理
+    var paperFormat: String?
 }
 
 /// 文件来源（用于列表里的来源徽标）
@@ -531,7 +533,8 @@ final class DayItemsStore: ObservableObject {
                   existing: DayNote?,
                   dateKey: String,
                   canvasWidthMM: Double = 210,
-                  canvasHeightMM: Double = 297) -> DayNote {
+                  canvasHeightMM: Double = 297,
+                  paperFormat: String = "plain") -> DayNote {
         ensureDirs()
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         var note: DayNote
@@ -549,10 +552,12 @@ final class DayItemsStore: ObservableObject {
                            thumbName: id.uuidString + ".png",
                            updatedAt: Date(),
                            canvasWidthMM: canvasWidthMM,
-                           canvasHeightMM: canvasHeightMM)
+                           canvasHeightMM: canvasHeightMM,
+                           paperFormat: paperFormat)
         }
         note.canvasWidthMM = canvasWidthMM
         note.canvasHeightMM = canvasHeightMM
+        note.paperFormat = paperFormat
         try? drawingData.write(to: noteDrawingURL(note), options: .atomic)
         if let thumbData = thumbData {
             try? thumbData.write(to: noteThumbURL(note), options: .atomic)
