@@ -302,6 +302,15 @@ final class DayItemsStore: ObservableObject {
             .sorted { $0.importedAt > $1.importedAt }
     }
 
+    /// 该日期是否有任意当天内容（闹钟 / 录音 / 手写 / 文件），用于日历格子右上角的蓝点
+    func hasAnyContent(_ dateKey: String) -> Bool {
+        if !alarmsFor(dateKey).isEmpty { return true }
+        if recordings.contains(where: { $0.dateKey == dateKey }) { return true }
+        if notes.contains(where: { $0.dateKey == dateKey }) { return true }
+        if files.contains(where: { $0.dateKey == dateKey }) { return true }
+        return false
+    }
+
     // MARK: 闹钟
 
     func saveAlarm(_ alarm: DayAlarm) {

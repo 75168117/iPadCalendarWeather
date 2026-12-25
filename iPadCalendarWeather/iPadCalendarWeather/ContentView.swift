@@ -822,6 +822,7 @@ struct ContentView: View {
                         }
                     }()
                     let hasAlarm = dayItems.hasUpcomingAlarm(on: date, now: alarmNow)
+                    let hasContent = dayItems.hasAnyContent(dateKey)
                     let cellFill: Color = {
                         if isMultiOn { return Color.appBlue.opacity(0.13) }
                         if isSelected && !multiSelectMode { return Color.appRedSoft }
@@ -865,6 +866,17 @@ struct ContentView: View {
                             alarmBadge(u: u)
                                 .padding(.top, -u * 0.0025)
                                 .padding(.leading, -u * 0.0025)
+                        }
+
+                        if hasContent && !isMultiOn {
+                            // 右上角蓝点：该日期有闹钟 / 录音 / 手写 / 文件
+                            Circle()
+                                .fill(Color.appBlue)
+                                .frame(width: u * 0.0115, height: u * 0.0115)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                                .padding(.top, u * 0.006)
+                                .padding(.trailing, u * 0.006)
+                                .allowsHitTesting(false)
                         }
 
                         if let firstMark = cellMarks.first {
