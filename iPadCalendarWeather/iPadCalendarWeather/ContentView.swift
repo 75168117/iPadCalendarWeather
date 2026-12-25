@@ -229,7 +229,8 @@ struct ContentView: View {
                                     marks.addMark(title: title, dateKeys: keys, colorIndex: colorIdx)
                                 }
                                 if ctx.fromMultiSelect { exitMultiSelect() }
-                            })
+                            },
+                            onDelete: nil)
         }
         .sheet(isPresented: $showMarkList) {
             MarkListSheet(store: marks) {
