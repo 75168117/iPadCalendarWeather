@@ -220,8 +220,8 @@ struct AlarmEditView: View {
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(on ? Color(red: 0.11, green: 0.075, blue: 0.02) : DayTheme.text2)
                                 .frame(width: 34, height: 34)
-                                .background(on ? DayTheme.amber : Color.white.opacity(0.06), in: Circle())
-                                .overlay(Circle().stroke(on ? Color.clear : Color.white.opacity(0.14), lineWidth: 1))
+                                .background(on ? DayTheme.amber : Color.black.opacity(0.05), in: Circle())
+                                .overlay(Circle().stroke(on ? Color.clear : Color.black.opacity(0.12), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                         .frame(maxWidth: .infinity)
@@ -464,11 +464,11 @@ struct AlarmEditView: View {
                 .foregroundColor(DayTheme.text3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 8)
-                .overlay(Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1), alignment: .top)
+                .overlay(Rectangle().fill(Color.black.opacity(0.08)).frame(height: 1), alignment: .top)
         }
         .padding(14)
         .background(
-            LinearGradient(colors: [DayTheme.green.opacity(0.12), Color.white.opacity(0.04)],
+            LinearGradient(colors: [DayTheme.green.opacity(0.12), Color.white.opacity(0.65)],
                            startPoint: .top, endPoint: .bottom),
             in: RoundedRectangle(cornerRadius: 16)
         )

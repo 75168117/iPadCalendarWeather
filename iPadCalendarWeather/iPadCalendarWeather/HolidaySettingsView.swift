@@ -117,7 +117,7 @@ struct HolidaySettingsView: View {
                 Spacer(minLength: 8)
                 ZStack {
                     Circle()
-                        .stroke(selected ? DayTheme.blue : Color.white.opacity(0.32), lineWidth: 1.6)
+                        .stroke(selected ? DayTheme.blue : Color.black.opacity(0.22), lineWidth: 1.6)
                         .frame(width: 22, height: 22)
                     if selected {
                         Circle()
@@ -211,8 +211,8 @@ struct HolidaySettingsView: View {
             .padding(.top, 12)
         }
         .padding(14)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.08), lineWidth: 1))
+        .background(DayTheme.card, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(DayTheme.cardBorder, lineWidth: 1))
         .padding(.top, 16)
     }
 
@@ -230,7 +230,7 @@ struct HolidaySettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color.black.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
     }
 
     // MARK: Toast

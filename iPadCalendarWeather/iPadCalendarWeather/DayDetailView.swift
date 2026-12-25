@@ -47,20 +47,22 @@ struct DayDetailView: View {
                                   onSaved: { rec in
                                       items.addRecording(rec)
                                       go(.list)
-                                      showToast("已保存录音 · \(DayFormat.durationText(rec.duration))")
+                                      showToast("已保存录音 · \(rec.title)")
                                   })
                 case .handwriting(let note):
                     HandwritingView(date: date,
                                     existing: note,
                                     onBack: { go(.list) },
-                                    onSaved: { _ in
+                                    onSaved: { saved in
                                         go(.list)
-                                        showToast("已保存手写 · 已放到当天手写文件列表")
+                                        showToast("已保存手写 · \(saved.title)")
                                     })
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
         .overlay(alignment: .bottom) {
             if let t = toastText {
                 DayToast(text: t)
@@ -296,7 +298,7 @@ struct DayListView: View {
                 .foregroundColor(DayTheme.text3)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                .overlay(Capsule().stroke(Color.black.opacity(0.14), lineWidth: 1))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -393,7 +395,7 @@ struct DayListView: View {
             .foregroundColor(color)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+            .background(Color.black.opacity(0.055), in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func emptyRow(_ text: String) -> some View {

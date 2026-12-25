@@ -3,29 +3,30 @@ import SwiftUI
 // MARK: - 当天内容弹窗（深色主题）
 
 enum DayTheme {
-    static let bg      = Color(red: 0.078, green: 0.106, blue: 0.165)   // #141b2a
-    static let bgTop   = Color(red: 0.110, green: 0.149, blue: 0.224)   // #1c2639
-    static let card    = Color.white.opacity(0.055)
-    static let cardBorder = Color.white.opacity(0.08)
-    static let line    = Color.white.opacity(0.07)
-    static let text    = Color(red: 0.949, green: 0.961, blue: 0.984)
-    static let text2   = Color(red: 0.886, green: 0.910, blue: 0.965).opacity(0.68)
-    static let text3   = Color(red: 0.886, green: 0.910, blue: 0.965).opacity(0.44)
-    static let blue    = Color(red: 0.231, green: 0.510, blue: 0.965)   // #3b82f6
-    static let blueSoft = Color(red: 0.478, green: 0.722, blue: 1.0)
-    static let amber   = Color(red: 1.0, green: 0.624, blue: 0.039)     // #ff9f0a
-    static let green   = Color(red: 0.204, green: 0.780, blue: 0.349)   // #34c759
-    static let greenSoft = Color(red: 0.545, green: 0.910, blue: 0.678)
-    static let cyan    = Color(red: 0.392, green: 0.824, blue: 1.0)     // #64d2ff
-    static let purple  = Color(red: 0.812, green: 0.557, blue: 0.961)   // #cf8ef5
-    static let purpleSoft = Color(red: 0.847, green: 0.714, blue: 0.984)
-    static let red     = Color(red: 1.0, green: 0.271, blue: 0.227)     // #ff453a
-    static let paper   = Color(red: 0.973, green: 0.965, blue: 0.941)   // #f8f6f0
+    // 与主界面（日期/万年历）一致的浅色纸质风格
+    static let bg      = Color(red: 0.965, green: 0.965, blue: 0.957)   // 同 appBg / appCard
+    static let bgTop   = Color(red: 0.976, green: 0.976, blue: 0.969)
+    static let card    = Color.white.opacity(0.78)
+    static let cardBorder = Color(red: 0.114, green: 0.114, blue: 0.114).opacity(0.08)
+    static let line    = Color(red: 0.114, green: 0.114, blue: 0.114).opacity(0.07)
+    static let text    = Color(red: 0.114, green: 0.114, blue: 0.114)   // 同 appInk
+    static let text2   = Color(red: 0.38, green: 0.38, blue: 0.38)
+    static let text3   = Color(red: 0.56, green: 0.56, blue: 0.56)
+    static let blue    = Color(red: 0.160, green: 0.420, blue: 0.760)   // 同 appBlue
+    static let blueSoft = Color(red: 0.145, green: 0.400, blue: 0.740)
+    static let amber   = Color(red: 0.870, green: 0.520, blue: 0.060)
+    static let green   = Color(red: 0.220, green: 0.600, blue: 0.300)   // 同 appGreen
+    static let greenSoft = Color(red: 0.160, green: 0.480, blue: 0.240)
+    static let cyan    = Color(red: 0.060, green: 0.470, blue: 0.600)
+    static let purple  = Color(red: 0.520, green: 0.320, blue: 0.760)
+    static let purpleSoft = Color(red: 0.440, green: 0.260, blue: 0.680)
+    static let red     = Color(red: 0.875, green: 0.290, blue: 0.290)   // 同 appRed
+    static let paper   = Color(red: 0.973, green: 0.965, blue: 0.941)
 
     static var background: some View {
         LinearGradient(colors: [bgTop, bg], startPoint: .top, endPoint: .bottom)
             .ignoresSafeArea()
-            .background(Color(red: 0.05, green: 0.07, blue: 0.11).ignoresSafeArea())
+            .background(Color(red: 0.965, green: 0.965, blue: 0.957).ignoresSafeArea())
     }
 }
 
@@ -158,10 +159,10 @@ struct DayAddButton: View {
             }
             .padding(.horizontal, 13)
             .frame(height: 46)
-            .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 14))
+            .background(Color.black.opacity(0.025), in: RoundedRectangle(cornerRadius: 14))
             .overlay(
                 RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(Color.white.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                    .strokeBorder(Color.black.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
             )
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }

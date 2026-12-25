@@ -201,9 +201,8 @@ struct ContentView: View {
             midnightTimer = nil
         }
         .sheet(isPresented: $showCitySheet) { citySheet }
-        .sheet(item: $dayDetail) { target in
+        .fullScreenCover(item: $dayDetail) { target in
             DayDetailView(date: target.date)
-                .presentationDetents([.large])
         }
         .onChange(of: calendarReady) { _ in tryDismissSplash() }
         .onChange(of: weatherSettled) { _ in tryDismissSplash() }

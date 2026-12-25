@@ -188,6 +188,10 @@ struct RecordingView: View {
     @StateObject private var controller = NewRecordingController()
     @State private var finished = false
     @State private var blink = false
+    @State private var pendingRecording: DayRecording?
+    @State private var pendingDefaultName = ""
+    @State private var showNamePrompt = false
+    @State private var draftName = ""
 
     private var dateKey: String { DayFormat.dateKey(date) }
 
@@ -217,6 +221,13 @@ struct RecordingView: View {
                 controller.cancel()
             }
         }
+        .alert("保存录音", isPresented: $showNamePrompt) {
+            TextField("文件名", text: $draftName)
+            Button("取消", role: .cancel) { abandonPending() }
+            Button("保存") { commitPending() }
+        } message: {
+            Text("给这段录音起个名字（默认：\(pendingDefaultName)），保存后可以在当天录音列表里回放，但不支持编辑。")
+        }
     }
 
     private var timeText: String {
@@ -244,7 +255,9 @@ struct RecordingView: View {
                 .padding(.top, 22)
                 .padding(.bottom, 10)
 
-            Text(controller.isRecording ? "正在录入 · 停止后自动保存" : "正在准备麦克风…")
+            Text(controller.isRecording
+                 ? "正在录入 · 停止后可命名保存"
+                 : (pendingRecording != nil ? "录音已结束，请为文件命名" : "正在准备麦克风…"))
                 .font(.system(size: 13))
                 .foregroundColor(DayTheme.text3)
                 .padding(.bottom, 26)
@@ -252,12 +265,16 @@ struct RecordingView: View {
             Button {
                 stopAndSave()
             } label: {
-                Text("停止")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(Color(red: 0.898, green: 0.224, blue: 0.169))
-                    .frame(width: 78, height: 78)
-                    .background(Color.white, in: Circle())
-                    .shadow(color: .black.opacity(0.45), radius: 14, y: 8)
+                VStack(spacing: 2) {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 15, weight: .bold))
+                    Text("停止")
+                        .font(.system(size: 14, weight: .bold))
+                }
+                .foregroundColor(.white)
+                .frame(width: 84, height: 84)
+                .background(DayTheme.red, in: Circle())
+                .shadow(color: DayTheme.red.opacity(0.35), radius: 14, y: 8)
             }
             .buttonStyle(.plain)
             .disabled(!controller.isRecording)
@@ -306,14 +323,37 @@ struct RecordingView: View {
         }
     }
 
+    /// 停止录音 → 弹出文件名输入框（预填默认名字）
     private func stopAndSave() {
+        let defaultTitle = DayItemsStore.shared.nextRecordingTitle(on: dateKey)
         if let rec = controller.finish(dateKey: dateKey) {
-            finished = true
-            onSaved(rec)
+            pendingDefaultName = defaultTitle
+            draftName = rec.title
+            pendingRecording = rec
+            showNamePrompt = true
         } else {
+            // 时长太短已自动丢弃
             finished = true
             onBack()
         }
+    }
+
+    private func commitPending() {
+        guard var rec = pendingRecording else { return }
+        let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { rec.title = trimmed }
+        pendingRecording = nil
+        finished = true
+        onSaved(rec)
+    }
+
+    private func abandonPending() {
+        if let rec = pendingRecording {
+            try? FileManager.default.removeItem(at: DayItemsStore.shared.recordingURL(rec))
+        }
+        pendingRecording = nil
+        finished = true
+        onBack()
     }
 }
 

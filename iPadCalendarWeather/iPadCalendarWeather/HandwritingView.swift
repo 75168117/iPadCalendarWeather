@@ -106,7 +106,7 @@ struct DotPatternView: View {
     }
 }
 
-// MARK: - 手写编辑界面
+// MARK: - 手写编辑界面（全屏，纸面按可用空间等比放大）
 
 struct HandwritingView: View {
     let date: Date
@@ -119,6 +119,8 @@ struct HandwritingView: View {
     @State private var tool: CanvasTool = .pen
     @State private var colorIndex = 0
     @State private var canvasRef: PKCanvasView?
+    @State private var showNamePrompt = false
+    @State private var draftName = ""
 
     private let canvasSize = CGSize(width: 480, height: 360)
     private let penWidth: CGFloat = 4
@@ -129,12 +131,15 @@ struct HandwritingView: View {
     ]
 
     private var dateKey: String { DayFormat.dateKey(date) }
+    private var defaultName: String {
+        existing?.title ?? DayItemsStore.shared.nextNoteTitle(on: dateKey)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            DayNavBar(title: "手写", backTitle: "返回", onBack: onBack) {
+            DayNavBar(title: existing == nil ? "手写" : "编辑手写", backTitle: "返回", onBack: onBack) {
                 Button {
-                    save()
+                    promptSave()
                 } label: {
                     Text("保存")
                         .font(.system(size: 16, weight: .semibold))
@@ -144,22 +149,33 @@ struct HandwritingView: View {
                 }
                 .buttonStyle(.plain)
             }
-            ScrollView {
-                VStack(spacing: 0) {
-                    toolbar
-                        .padding(.bottom, 12)
-                    paper
-                    Text("保存后可随时点开再次编辑 · 手写内容与当天日期绑定")
-                        .font(.system(size: 12))
-                        .foregroundColor(DayTheme.text3)
-                        .padding(.top, 10)
-                        .padding(.bottom, 16)
-                }
+            toolbar
                 .padding(.horizontal, 20)
+                .padding(.top, 4)
+                .padding(.bottom, 6)
+            GeometryReader { geo in
+                let maxW = max(160, geo.size.width - 40)
+                let maxH = max(120, geo.size.height - 14)
+                let scale = max(0.4, min(maxW / canvasSize.width, maxH / canvasSize.height))
+                ZStack {
+                    paper(scale: scale)
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
             }
-            .scrollIndicators(.hidden)
+            Text("保存后可随时点开再次编辑 · 手写内容与当天日期绑定")
+                .font(.system(size: 12))
+                .foregroundColor(DayTheme.text3)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
         }
         .onAppear { loadIfNeeded() }
+        .alert("保存手写文件", isPresented: $showNamePrompt) {
+            TextField("文件名", text: $draftName)
+            Button("取消", role: .cancel) { }
+            Button("保存") { performSave() }
+        } message: {
+            Text("给这份手写起个名字（默认：\(defaultName)），保存后可以在当天手写文件列表里继续编辑。")
+        }
     }
 
     // MARK: 工具栏
@@ -178,7 +194,10 @@ struct HandwritingView: View {
                         .fill(Color(uiColor: c))
                         .frame(width: 22, height: 22)
                         .overlay(
-                            Circle().stroke(Color.white.opacity(tool == .pen && colorIndex == idx ? 0.95 : 0.15), lineWidth: 2)
+                            Circle().stroke(tool == .pen && colorIndex == idx
+                                            ? Color(red: 0.114, green: 0.114, blue: 0.114).opacity(0.85)
+                                            : Color.black.opacity(0.16),
+                                            lineWidth: 2)
                         )
                 }
                 .buttonStyle(.plain)
@@ -196,7 +215,7 @@ struct HandwritingView: View {
 
     private var toolbarDivider: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.12))
+            .fill(Color.black.opacity(0.12))
             .frame(width: 1, height: 20)
     }
 
@@ -204,39 +223,42 @@ struct HandwritingView: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(active ? Color(red: 0.925, green: 0.839, blue: 0.992) : DayTheme.text2)
+                .foregroundColor(active ? DayTheme.purpleSoft : DayTheme.text2)
                 .padding(.horizontal, 12)
                 .frame(height: 34)
-                .background(active ? DayTheme.purple.opacity(0.22) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                .background(active ? DayTheme.purple.opacity(0.15) : Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10)
-                        .stroke(active ? DayTheme.purple.opacity(0.5) : Color.white.opacity(0.1), lineWidth: 1)
+                        .stroke(active ? DayTheme.purple.opacity(0.45) : Color.black.opacity(0.1), lineWidth: 1)
                 )
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: 画布
+    // MARK: 纸面（逻辑画布 480x360，按可用空间等比缩放，保证笔迹坐标始终一致）
 
-    private var paper: some View {
-        HandwritingCanvas(drawing: $drawing,
-                          tool: tool,
-                          color: penColors[min(max(colorIndex, 0), penColors.count - 1)],
-                          lineWidth: penWidth,
-                          onReady: { view in canvasRef = view })
-            .frame(width: canvasSize.width, height: canvasSize.height)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(
-                DotPatternView()
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .allowsHitTesting(false)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(Color.black.opacity(0.18), lineWidth: 1)
-                    .allowsHitTesting(false)
-            )
-            .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+    private func paper(scale: CGFloat) -> some View {
+        ZStack {
+            HandwritingCanvas(drawing: $drawing,
+                              tool: tool,
+                              color: penColors[min(max(colorIndex, 0), penColors.count - 1)],
+                              lineWidth: penWidth,
+                              onReady: { view in canvasRef = view })
+                .frame(width: canvasSize.width, height: canvasSize.height)
+            DotPatternView()
+                .frame(width: canvasSize.width, height: canvasSize.height)
+                .allowsHitTesting(false)
+        }
+        .frame(width: canvasSize.width, height: canvasSize.height)
+        .scaleEffect(scale)
+        .frame(width: canvasSize.width * scale, height: canvasSize.height * scale)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.black.opacity(0.16), lineWidth: 1)
+                .allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.16), radius: 14, y: 8)
     }
 
     // MARK: 读写
@@ -255,11 +277,23 @@ struct HandwritingView: View {
         canvasRef?.drawing = PKDrawing()
     }
 
-    private func save() {
+    /// 点「保存」先弹文件名输入框（预填默认名字）
+    private func promptSave() {
+        draftName = defaultName
+        showNamePrompt = true
+    }
+
+    private func performSave() {
+        let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed.isEmpty ? defaultName : trimmed
         let store = DayItemsStore.shared
         let data = drawing.dataRepresentation()
         let thumb = drawing.strokes.isEmpty ? nil : makeThumbnailPNG()
-        let note = store.saveNote(drawingData: data, thumbData: thumb, existing: existing, dateKey: dateKey)
+        let note = store.saveNote(title: title,
+                                  drawingData: data,
+                                  thumbData: thumb,
+                                  existing: existing,
+                                  dateKey: dateKey)
         onSaved(note)
     }
 

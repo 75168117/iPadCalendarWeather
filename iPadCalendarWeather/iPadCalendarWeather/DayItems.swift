@@ -458,18 +458,20 @@ final class DayItemsStore: ObservableObject {
     }
 
     @discardableResult
-    func saveNote(drawingData: Data, thumbData: Data?, existing: DayNote?, dateKey: String) -> DayNote {
+    func saveNote(title: String, drawingData: Data, thumbData: Data?, existing: DayNote?, dateKey: String) -> DayNote {
         ensureDirs()
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         var note: DayNote
         if let existing = existing {
             note = existing
+            if !clean.isEmpty { note.title = clean }
             note.updatedAt = Date()
         } else {
             let id = UUID()
-            let title = nextNoteTitle(on: dateKey)
+            let fallback = nextNoteTitle(on: dateKey)
             note = DayNote(id: id,
                            dateKey: dateKey,
-                           title: title,
+                           title: clean.isEmpty ? fallback : clean,
                            fileName: id.uuidString + ".drawing",
                            thumbName: id.uuidString + ".png",
                            updatedAt: Date())
