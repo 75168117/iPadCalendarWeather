@@ -1,5 +1,13 @@
 import Foundation
 
+/// 格子下方文字的颜色分类
+enum LabelTone {
+    case normal         // 普通农历日
+    case lunarMonth     // 农历初一（显示"X月"）
+    case festival       // 农历/公历节日（红）
+    case solarTerm      // 二十四节气（绿）
+}
+
 /// 日历单元格显示的农历/节气/节日信息
 struct LunarInfo {
     let lunarYear: Int
@@ -20,13 +28,6 @@ struct LunarInfo {
     let isFestive: Bool      // 是否节日/节气高亮
     let weekdayCN: String    // 一...日
     let weekdayEN: String    // MON...SUN
-
-    enum LabelTone {
-        case normal         // 普通农历日
-        case lunarMonth     // 农历初一（显示"X月"）
-        case festival       // 农历/公历节日（红）
-        case solarTerm      // 二十四节气（绿）
-    }
 }
 
 enum LunarCalendar {
