@@ -160,9 +160,9 @@ struct HandwritingView: View {
 
     private var hintText: String {
         if tool == .pan {
-            return "按住可上下左右拖动查看整张 A4 纸（实际大小）· 点「笔」开始书写"
+            return "当前默认拖动模式：按住可上下左右移动 A4 纸 · 点「笔」开始书写"
         }
-        return "A4 实际大小 · 保存后可随时点开再次编辑"
+        return "A4 实际大小 · 再点一次「笔」/「橡皮」可回到拖动"
     }
 
     /// 本机屏幕物理像素密度（用于把 A4 的 210mm × 297mm 换算成屏幕上的真实尺寸）
@@ -261,9 +261,9 @@ struct HandwritingView: View {
 
     private var toolbar: some View {
         HStack(spacing: 8) {
-            toolButton("拖动", active: tool == .pan) { tool = .pan }
-            toolButton("笔", active: tool == .pen) { tool = .pen }
-            toolButton("橡皮", active: tool == .eraser) { tool = .eraser }
+            // 默认即为拖动模式（不再单独放「拖动」按钮）；再点一次已选中的「笔」/「橡皮」回到拖动
+            toolButton("笔", active: tool == .pen) { tool = (tool == .pen ? .pan : .pen) }
+            toolButton("橡皮", active: tool == .eraser) { tool = (tool == .eraser ? .pan : .eraser) }
             toolbarDivider
             ForEach(Array(penColors.enumerated()), id: \.offset) { idx, c in
                 Button {
