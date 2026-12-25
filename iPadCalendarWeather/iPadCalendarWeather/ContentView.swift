@@ -116,6 +116,10 @@ struct ContentView: View {
     /// 多日期标记：多选模式、已选日期 key、描述编辑弹窗
     @State private var multiSelectMode = false
     @State private var multiSelectedKeys: Set<String> = []
+    /// 多选这组的颜色（默认蓝，对应 DayMarkPalette 下标 3）和别名（实时显示在日历格子里）
+    @State private var multiColorIndex = 3
+    @State private var multiAlias = ""
+    @FocusState private var multiAliasFocused: Bool
     @State private var markEditorContext: MarkEditorContext?
     @State private var showMarkList = false
     @State private var citySearch = ""
@@ -503,8 +507,8 @@ struct ContentView: View {
                 HStack(spacing: u * 0.008) {
                     if multiSelectMode {
                         Text(multiSelectedKeys.isEmpty ? "选择多个日期" : "已选 \(multiSelectedKeys.count) 天")
-                            .font(.system(size: u * 0.019, weight: .semibold))
-                            .foregroundColor(.appBlue)
+                            .font(.system(size: u * 0.019, weight: .bold))
+                            .foregroundColor(multiGroupColor)
                         Text(multiSelectionSummary)
                             .font(.system(size: u * 0.0155))
                             .foregroundColor(.appMuted)
@@ -580,62 +584,137 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
-    /// 多选模式下星期栏下方的操作条：显示已选天数、清空、取消、添加描述
+    /// 当前多选这组的颜色
+    private var multiGroupColor: Color { DayMarkPalette.color(multiColorIndex) }
+
+    private var sortedMultiKeys: [String] { multiSelectedKeys.sorted() }
+
+    /// 多选模式下的组条：颜色圆点 · 别名输入框 · 清空/取消/保存标记；第二行是已选日期 chips（点 × 移除）
     private func multiSelectBar(u: CGFloat) -> some View {
-        HStack(spacing: u * 0.010) {
-            Text(multiSelectedKeys.isEmpty ? "点日期可多选，可翻月" : "已选 \(multiSelectedKeys.count) 天")
-                .font(.system(size: u * 0.016, weight: .semibold))
-                .foregroundColor(multiSelectedKeys.isEmpty ? .appMuted : .appBlue)
-                .lineLimit(1)
-            if !multiSelectedKeys.isEmpty {
-                Text(MarkDateText.compactSummary(Array(multiSelectedKeys)))
-                    .font(.system(size: u * 0.014))
-                    .foregroundColor(.appMuted2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            Spacer(minLength: u * 0.006)
-            if !multiSelectedKeys.isEmpty {
+        let gc = multiGroupColor
+        return VStack(spacing: u * 0.007) {
+            HStack(spacing: u * 0.006) {
+                ForEach(Array(DayMarkPalette.colors.enumerated()), id: \.offset) { idx, c in
+                    Button {
+                        multiColorIndex = idx
+                    } label: {
+                        ZStack {
+                            Circle().fill(c).frame(width: u * 0.018, height: u * 0.018)
+                            if idx == multiColorIndex {
+                                Circle().stroke(c.opacity(0.55), lineWidth: 1.6)
+                                    .frame(width: u * 0.027, height: u * 0.027)
+                            }
+                        }
+                        .frame(width: u * 0.029, height: u * 0.029)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                HStack(spacing: u * 0.005) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: u * 0.013, weight: .semibold))
+                        .foregroundColor(gc.opacity(0.8))
+                    TextField("别名（如：出差北京），会显示在日历格子上", text: $multiAlias)
+                        .font(.system(size: u * 0.0155, weight: .semibold))
+                        .foregroundColor(gc)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($multiAliasFocused)
+                        .onSubmit { multiAliasFocused = false }
+                }
+                .padding(.horizontal, u * 0.008)
+                .frame(height: u * 0.034)
+                .background(gc.opacity(0.10), in: RoundedRectangle(cornerRadius: u * 0.008))
+                .overlay(RoundedRectangle(cornerRadius: u * 0.008).stroke(gc.opacity(0.55), lineWidth: 1))
+
                 Button {
                     multiSelectedKeys.removeAll()
                 } label: {
                     Text("清空")
-                        .font(.system(size: u * 0.015, weight: .medium))
-                        .foregroundColor(.appMuted2)
-                        .padding(.horizontal, u * 0.006)
-                        .frame(height: u * 0.042)
+                        .font(.system(size: u * 0.0145, weight: .semibold))
+                        .foregroundColor(multiSelectedKeys.isEmpty ? .appMuted : .appMuted2)
+                        .padding(.horizontal, u * 0.005)
+                        .frame(height: u * 0.034)
                 }
                 .buttonStyle(.plain)
+                .disabled(multiSelectedKeys.isEmpty)
+
+                Button {
+                    multiAliasFocused = false
+                    exitMultiSelect()
+                } label: {
+                    Text("取消")
+                        .font(.system(size: u * 0.0145, weight: .semibold))
+                        .foregroundColor(.appMuted2)
+                        .padding(.horizontal, u * 0.005)
+                        .frame(height: u * 0.034)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    saveMultiMark()
+                } label: {
+                    Text("保存标记")
+                        .font(.system(size: u * 0.0145, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, u * 0.012)
+                        .frame(height: u * 0.034)
+                        .background(multiSelectedKeys.isEmpty ? Color.appMuted.opacity(0.45) : gc,
+                                    in: RoundedRectangle(cornerRadius: u * 0.008))
+                }
+                .buttonStyle(.plain)
+                .disabled(multiSelectedKeys.isEmpty)
             }
-            Button {
-                exitMultiSelect()
-            } label: {
-                Text("取消")
-                    .font(.system(size: u * 0.015, weight: .medium))
-                    .foregroundColor(.appMuted2)
-                    .padding(.horizontal, u * 0.008)
-                    .frame(height: u * 0.042)
+
+            if sortedMultiKeys.isEmpty {
+                Text("点日历里的日期开始选择，可翻月选择多天")
+                    .font(.system(size: u * 0.0125))
+                    .foregroundColor(.appMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, u * 0.002)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: u * 0.005) {
+                        ForEach(sortedMultiKeys, id: \.self) { key in
+                            multiChip(key, color: gc, u: u)
+                        }
+                    }
+                    .padding(.vertical, 1)
+                }
             }
-            .buttonStyle(.plain)
-            Button {
-                openMarkEditorForSelection()
-            } label: {
-                Text("添加描述")
-                    .font(.system(size: u * 0.015, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, u * 0.014)
-                    .frame(height: u * 0.042)
-                    .background((multiSelectedKeys.isEmpty ? Color.appMuted.opacity(0.45) : Color.appBlue),
-                                in: RoundedRectangle(cornerRadius: u * 0.009))
-            }
-            .buttonStyle(.plain)
-            .disabled(multiSelectedKeys.isEmpty)
         }
-        .padding(.horizontal, u * 0.012)
-        .frame(height: u * 0.060)
-        .background(Color.appCardSoft, in: RoundedRectangle(cornerRadius: u * 0.012))
-        .overlay(RoundedRectangle(cornerRadius: u * 0.012).stroke(Color.appLine, lineWidth: 1))
+        .padding(.horizontal, u * 0.010)
+        .padding(.vertical, u * 0.008)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.012))
+        .overlay(RoundedRectangle(cornerRadius: u * 0.012).stroke(gc.opacity(0.55), lineWidth: 1))
+        .shadow(color: gc.opacity(0.08), radius: 5, y: 2)
         .padding(.bottom, u * 0.008)
+    }
+
+    /// 组条第二行的已选日期 chip，点右侧 × 移除这一天
+    private func multiChip(_ key: String, color: Color, u: CGFloat) -> some View {
+        HStack(spacing: u * 0.004) {
+            Text(MarkDateText.chipText(key, referenceKey: sortedMultiKeys.first))
+                .font(.system(size: u * 0.012, weight: .semibold))
+                .foregroundColor(color)
+                .lineLimit(1)
+            Button {
+                multiSelectedKeys.remove(key)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: u * 0.008, weight: .bold))
+                    .foregroundColor(color)
+                    .frame(width: u * 0.016, height: u * 0.016)
+                    .background(Color.white, in: Circle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, u * 0.008)
+        .padding(.trailing, u * 0.003)
+        .frame(height: u * 0.025)
+        .background(color.opacity(0.13), in: Capsule())
+        .overlay(Capsule().stroke(color.opacity(0.55), lineWidth: 1))
     }
 
     private func batteryView(u: CGFloat) -> some View {
@@ -810,8 +889,18 @@ struct ContentView: View {
                     let dateKey = DayFormat.dateKey(date)
                     let isMultiOn = multiSelectMode && multiSelectedKeys.contains(dateKey)
                     let cellMarks = marks.marks(on: dateKey)
-                    let markColor = cellMarks.first.map { DayMarkPalette.color($0.colorIndex) }
+                    let firstMark = cellMarks.first
                     let numberRed = isWeekend || (info?.isFestive ?? false)
+                    let daysInMonth = cal.range(of: .day, in: .month, for: date)?.count ?? 31
+                    // 同一组里相邻的日期（同一行、同一月内）连成一条色带：只在整段首尾做圆角
+                    let isRowStart = (weekday == 2) || (dayNum == 1)
+                    let isRowEnd = (weekday == 1) || (dayNum == daysInMonth)
+                    let prevKey = cal.date(byAdding: .day, value: -1, to: date).map { DayFormat.dateKey($0) } ?? ""
+                    let nextKey = cal.date(byAdding: .day, value: 1, to: date).map { DayFormat.dateKey($0) } ?? ""
+                    let multiRunStart = isRowStart || !multiSelectedKeys.contains(prevKey)
+                    let multiRunEnd = isRowEnd || !multiSelectedKeys.contains(nextKey)
+                    let markRunStart = firstMark.map { isRowStart || !$0.dateKeys.contains(prevKey) } ?? true
+                    let markRunEnd = firstMark.map { isRowEnd || !$0.dateKeys.contains(nextKey) } ?? true
                     let tone = info?.labelTone ?? .normal
                     let labelColor: Color = {
                         switch tone {
@@ -824,32 +913,41 @@ struct ContentView: View {
                     let hasAlarm = dayItems.hasUpcomingAlarm(on: date, now: alarmNow)
                     let hasContent = dayItems.hasAnyContent(dateKey)
                     let cellFill: Color = {
-                        if isMultiOn { return Color.appBlue.opacity(0.13) }
                         if isSelected && !multiSelectMode { return Color.appRedSoft }
-                        if let c = markColor { return c.opacity(0.08) }
                         return Color.clear
                     }()
                     let cellStroke: Color = {
-                        if isMultiOn { return Color.appBlue }
                         if isToday || (isSelected && !multiSelectMode) { return Color.appRed }
                         return Color.clear
                     }()
+                    let aliasText = multiAlias.trimmingCharacters(in: .whitespacesAndNewlines)
                     ZStack(alignment: .topLeading) {
+                        // 多选色带 / 已保存标记色带：同一组里相邻日期无缝连成一条
+                        if isMultiOn {
+                            groupBand(color: multiGroupColor, editing: true,
+                                      runStart: multiRunStart, runEnd: multiRunEnd, u: u)
+                        } else if let mark = firstMark {
+                            groupBand(color: DayMarkPalette.color(mark.colorIndex), editing: false,
+                                      runStart: markRunStart, runEnd: markRunEnd, u: u)
+                        }
+
                         VStack(spacing: u * 0.004) {
                             Text("\(dayNum)")
-                                .font(.system(size: u * 0.031, weight: .medium))
+                                .font(.system(size: u * 0.031, weight: isMultiOn ? .bold : .medium))
                                 .monospacedDigit()
-                                .foregroundColor(numberRed ? .appRed : .appInk)
-                            Text(info?.label ?? "")
-                                .font(.system(size: u * 0.0135, weight: tone == .lunarMonth ? .medium : .regular))
-                                .foregroundColor(labelColor)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
+                                .foregroundColor(isMultiOn ? multiGroupColor : (numberRed ? .appRed : .appInk))
+                            if !isMultiOn {
+                                Text(info?.label ?? "")
+                                    .font(.system(size: u * 0.0135, weight: tone == .lunarMonth ? .medium : .regular))
+                                    .foregroundColor(labelColor)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                            }
                         }
                         .padding(.top, u * 0.006)
                         .padding(.horizontal, u * 0.008)
-                        // 有标记的日期把日期数字略微上移，给底部的彩色描述标签留出空间
-                        .padding(.bottom, cellMarks.isEmpty ? u * 0.006 : u * 0.021)
+                        // 底部有别名标签的日期把日期数字略微上移，给标签留出空间
+                        .padding(.bottom, (isMultiOn || firstMark != nil) ? u * 0.021 : u * 0.006)
                         .background(
                             RoundedRectangle(cornerRadius: u * 0.010)
                                 .fill(cellFill)
@@ -857,7 +955,7 @@ struct ContentView: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: u * 0.010)
                                 .stroke(cellStroke,
-                                        lineWidth: (isMultiOn || (isToday && isSelected && !multiSelectMode)) ? 1.5 : 1)
+                                        lineWidth: (isToday && isSelected && !multiSelectMode) ? 1.5 : 1)
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -879,22 +977,17 @@ struct ContentView: View {
                                 .allowsHitTesting(false)
                         }
 
-                        if let firstMark = cellMarks.first {
-                            markTagView(firstMark, extraCount: cellMarks.count - 1, u: u)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                                .padding(.horizontal, u * 0.004)
-                                .padding(.bottom, u * 0.004)
-                                .allowsHitTesting(false)
-                        }
-
                         if isMultiOn {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: u * 0.020))
-                                .foregroundColor(.appBlue)
-                                .background(Circle().fill(Color.white).frame(width: u * 0.014, height: u * 0.014))
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                                .padding(.top, u * 0.004)
-                                .padding(.trailing, u * 0.004)
+                            // 多选编辑中：格子底部即时显示这组日期的别名（未填时显示淡色「未命名」）
+                            editingAliasTag(aliasText, color: multiGroupColor, u: u)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                                .padding(.bottom, u * 0.009)
+                                .allowsHitTesting(false)
+                        } else if let mark = firstMark {
+                            // 已保存的标记：底部实心组色别名标签
+                            savedAliasTag(mark, extraCount: cellMarks.count - 1, u: u)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                                .padding(.bottom, u * 0.009)
                                 .allowsHitTesting(false)
                         }
                     }
@@ -921,22 +1014,69 @@ struct ContentView: View {
         }
     }
 
-    /// 日期格子底部的彩色描述标签（同一天有多个标记时显示第一个并追加 +N）
-    private func markTagView(_ mark: DayMark, extraCount: Int, u: CGFloat) -> some View {
+    /// 一组日期（多选选中或已保存标记）的色带：连续日期格之间无缝连接，只在整段首尾做圆角
+    private func groupBand(color: Color, editing: Bool, runStart: Bool, runEnd: Bool, u: CGFloat) -> some View {
+        let radius = u * 0.013
+        let sideInset = u * 0.006
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: runStart ? radius : 0,
+            bottomLeadingRadius: runStart ? radius : 0,
+            bottomTrailingRadius: runEnd ? radius : 0,
+            topTrailingRadius: runEnd ? radius : 0,
+            style: .continuous
+        )
+        return ZStack {
+            shape.fill(color.opacity(editing ? 0.13 : 0.07))
+            if editing {
+                // 只画上下两条细线：相连的格子之间不出现竖线，看起来是一条完整的带子
+                VStack(spacing: 0) {
+                    Rectangle().fill(color.opacity(0.55)).frame(height: 1.2)
+                    Spacer(minLength: 0)
+                    Rectangle().fill(color.opacity(0.55)).frame(height: 1.2)
+                }
+                .padding(.leading, runStart ? radius : 0)
+                .padding(.trailing, runEnd ? radius : 0)
+            }
+        }
+        .padding(.top, u * 0.007)
+        .padding(.bottom, u * 0.007)
+        .padding(.leading, runStart ? sideInset : 0)
+        .padding(.trailing, runEnd ? sideInset : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+    }
+
+    /// 多选编辑中：格子底部的别名小标签（白底组色描边）；未填别名时显示淡色「未命名」
+    private func editingAliasTag(_ text: String, color: Color, u: CGFloat) -> some View {
+        let unnamed = text.isEmpty
+        return Text(unnamed ? "未命名" : text)
+            .font(.system(size: u * 0.0115, weight: .bold))
+            .foregroundColor(color.opacity(unnamed ? 0.55 : 1))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.horizontal, u * 0.005)
+            .padding(.vertical, u * 0.0018)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.005))
+            .overlay(
+                RoundedRectangle(cornerRadius: u * 0.005)
+                    .stroke(color.opacity(0.55), lineWidth: 0.8)
+            )
+            .padding(.horizontal, u * 0.012)
+    }
+
+    /// 已保存的标记：格子底部的实心组色别名标签（同一天有多个标记时显示第一个并追加 +N）
+    private func savedAliasTag(_ mark: DayMark, extraCount: Int, u: CGFloat) -> some View {
         let color = DayMarkPalette.color(mark.colorIndex)
         let text = extraCount > 0 ? "\(mark.title) +\(extraCount)" : mark.title
         return Text(text)
-            .font(.system(size: u * 0.0115, weight: .semibold))
-            .foregroundColor(color)
+            .font(.system(size: u * 0.0115, weight: .bold))
+            .foregroundColor(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.65)
-            .padding(.horizontal, u * 0.0045)
-            .padding(.vertical, u * 0.0015)
-            .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: u * 0.0035))
-            .overlay(
-                RoundedRectangle(cornerRadius: u * 0.0035)
-                    .stroke(color.opacity(0.38), lineWidth: 0.7)
-            )
+            .padding(.horizontal, u * 0.006)
+            .padding(.vertical, u * 0.0018)
+            .background(color, in: RoundedRectangle(cornerRadius: u * 0.005))
+            .padding(.horizontal, u * 0.006)
     }
 
     /// 日期格子左上角的小方框「闹」角标
@@ -1058,6 +1198,9 @@ struct ContentView: View {
     private func enterMultiSelect() {
         let keep = anchorMonthID ?? visibleMonthID
         multiSelectedKeys.removeAll()
+        multiAlias = ""
+        multiColorIndex = 3
+        multiAliasFocused = false
         multiSelectMode = true
         reanchorMonth(keep)
     }
@@ -1066,7 +1209,20 @@ struct ContentView: View {
         let keep = anchorMonthID ?? visibleMonthID
         multiSelectMode = false
         multiSelectedKeys.removeAll()
+        multiAlias = ""
+        multiAliasFocused = false
         reanchorMonth(keep)
+    }
+
+    /// 把当前多选的日期和别名保存成一个标记（别名留空时用「未命名标记」）
+    private func saveMultiMark() {
+        let keys = multiSelectedKeys.sorted()
+        guard !keys.isEmpty else { return }
+        let clean = multiAlias.trimmingCharacters(in: .whitespacesAndNewlines)
+        marks.addMark(title: clean.isEmpty ? "未命名标记" : clean,
+                      dateKeys: keys,
+                      colorIndex: multiColorIndex)
+        exitMultiSelect()
     }
 
     /// 进入/退出多选时操作条出现或消失，日历区域高度会变化，LazyVStack 里的月份高度跟着变，
