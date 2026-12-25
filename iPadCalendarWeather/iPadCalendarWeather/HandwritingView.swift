@@ -767,7 +767,7 @@ struct HandwritingView: View {
             let sy = newH / oldH
             if abs(sy - 1) > 0.0005 {
                 let transform = CGAffineTransform(a: 1, b: 0, c: 0, d: sy, tx: 0, ty: 0)
-                let scaled = drawing.applying(transform)
+                let scaled = drawing.transformed(using: transform)
                 drawing = scaled
                 canvasRef?.drawing = scaled
             }
