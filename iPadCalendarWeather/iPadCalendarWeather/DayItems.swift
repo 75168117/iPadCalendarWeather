@@ -913,3 +913,77 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 }
+
+// MARK: - 多日期标记（一次选多个日期，添加一段描述，在日历格子里用彩色标签显示）
+
+struct DayMark: Codable, Identifiable, Equatable, Hashable {
+    var id = UUID()
+    var title: String
+    /// 选中的日期（yyyy-MM-dd），升序，可以不连续、跨月
+    var dateKeys: [String]
+    var colorIndex: Int = 0
+    var createdAt: Date = Date()
+    var updatedAt: Date = Date()
+}
+
+final class DayMarksStore: ObservableObject {
+    static let shared = DayMarksStore()
+
+    @Published private(set) var marks: [DayMark] = []
+    private let fm = FileManager.default
+
+    private var storeURL: URL {
+        let dir = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return dir.appendingPathComponent("day_marks.json")
+    }
+
+    private init() {
+        load()
+    }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: storeURL),
+              let decoded = try? JSONDecoder().decode([DayMark].self, from: data) else { return }
+        marks = decoded
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(marks) {
+            try? data.write(to: storeURL, options: .atomic)
+        }
+    }
+
+    /// 某一天上的所有标记（按创建时间排序）
+    func marks(on dateKey: String) -> [DayMark] {
+        marks.filter { $0.dateKeys.contains(dateKey) }
+            .sorted { $0.createdAt < $1.createdAt }
+    }
+
+    @discardableResult
+    func addMark(title: String, dateKeys: [String], colorIndex: Int) -> DayMark? {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keys = Array(Set(dateKeys)).sorted()
+        guard !clean.isEmpty, !keys.isEmpty else { return nil }
+        let mark = DayMark(title: clean, dateKeys: keys, colorIndex: colorIndex)
+        marks.append(mark)
+        save()
+        return mark
+    }
+
+    func updateMark(_ mark: DayMark, title: String, dateKeys: [String], colorIndex: Int) {
+        guard let i = marks.firstIndex(where: { $0.id == mark.id }) else { return }
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keys = Array(Set(dateKeys)).sorted()
+        guard !clean.isEmpty, !keys.isEmpty else { return }
+        marks[i].title = clean
+        marks[i].dateKeys = keys
+        marks[i].colorIndex = colorIndex
+        marks[i].updatedAt = Date()
+        save()
+    }
+
+    func deleteMark(_ mark: DayMark) {
+        marks.removeAll { $0.id == mark.id }
+        save()
+    }
+}
