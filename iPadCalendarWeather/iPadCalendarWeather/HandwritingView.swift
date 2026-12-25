@@ -4,18 +4,20 @@ import UIKit
 
 // MARK: - 手写工具类型
 
-enum CanvasTool {
+enum CanvasTool: Equatable {
     case pen
     case eraser
+    case pan          // 拖动画纸（此时不书写）
 }
 
-// MARK: - PencilKit 画布封装（固定 480x360 逻辑尺寸，保证再次打开时笔迹位置一致）
+// MARK: - PencilKit 画布封装（逻辑坐标固定为 A4 比例，保证再次打开时笔迹位置一致）
 
 struct HandwritingCanvas: UIViewRepresentable {
     @Binding var drawing: PKDrawing
     let tool: CanvasTool
     let color: UIColor
     let lineWidth: CGFloat
+    let isDrawingEnabled: Bool
     let onReady: (PKCanvasView) -> Void
 
     func makeUIView(context: Context) -> PKCanvasView {
@@ -26,6 +28,7 @@ struct HandwritingCanvas: UIViewRepresentable {
         view.isOpaque = true
         view.delegate = context.coordinator
         view.tool = makeTool()
+        view.isUserInteractionEnabled = isDrawingEnabled
         context.coordinator.appliedSignature = signature
         let ready = onReady
         DispatchQueue.main.async {
@@ -45,18 +48,23 @@ struct HandwritingCanvas: UIViewRepresentable {
             view.tool = makeTool()
             context.coordinator.appliedSignature = signature
         }
+        if view.isUserInteractionEnabled != isDrawingEnabled {
+            // 拖动模式下关闭画布交互，让手势作用在外层纸张上
+            view.isUserInteractionEnabled = isDrawingEnabled
+        }
     }
 
     private var signature: String {
         switch tool {
         case .pen:    return "pen-\(color.hashValue)-\(lineWidth)"
         case .eraser: return "eraser"
+        case .pan:    return "pan"
         }
     }
 
     private func makeTool() -> PKTool {
         switch tool {
-        case .pen:
+        case .pen, .pan:
             return PKInkingTool(.pen, color: color, width: lineWidth)
         case .eraser:
             return PKEraserTool(.vector)
@@ -116,14 +124,21 @@ struct HandwritingView: View {
 
     @State private var drawing = PKDrawing()
     @State private var loaded = false
-    @State private var tool: CanvasTool = .pen
+    @State private var tool: CanvasTool = .pan
     @State private var colorIndex = 0
     @State private var canvasRef: PKCanvasView?
     @State private var showNamePrompt = false
     @State private var draftName = ""
+    /// 纸张相对视口中心的位移（进入时居中为 .zero，可上下左右拖动）
+    @State private var panOffset: CGSize = .zero
+    @State private var dragStartOffset: CGSize = .zero
 
-    private let canvasSize = CGSize(width: 480, height: 360)
+    /// A4 逻辑纸张（宽 480，高 480 × 297 / 210 ≈ 679），所有手写文件共用这套坐标
+    private let canvasSize = CGSize(width: 480, height: 679)
     private let penWidth: CGFloat = 4
+    /// A4 纸张默认比视口略大一点（四周都留出可拖动余量），进入时居中显示
+    private let paperOverscan: CGFloat = 1.18
+    private let deskColor = Color(red: 0.878, green: 0.867, blue: 0.839)
     private let penColors: [UIColor] = [
         UIColor(red: 0.122, green: 0.161, blue: 0.220, alpha: 1),   // 墨黑
         UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1),   // 红
@@ -135,12 +150,19 @@ struct HandwritingView: View {
         existing?.title ?? DayItemsStore.shared.nextNoteTitle(on: dateKey)
     }
 
+    private var hintText: String {
+        if tool == .pan {
+            return "按住拖动可左右上下移动 A4 纸张 · 点「笔」开始书写"
+        }
+        return "保存后可随时点开再次编辑 · 手写内容与当天日期绑定"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             DayNavBar(title: existing == nil ? "手写" : "编辑手写", backTitle: "返回", onBack: onBack) {
                 HStack(spacing: 10) {
                     // 原底部提示挪到右上角（保存按钮左侧）
-                    Text("保存后可随时点开再次编辑 · 手写内容与当天日期绑定")
+                    Text(hintText)
                         .font(.system(size: 11.5))
                         .foregroundColor(DayTheme.text3)
                         .lineLimit(1)
@@ -161,12 +183,33 @@ struct HandwritingView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
-            // 手写纸面铺满剩余区域：左右到屏幕两端，下方到屏幕底边
+            // 纸面区域铺满剩余空间：A4 纸张默认居中，可左右上下拖动查看整张纸
             GeometryReader { geo in
-                let w = max(160, geo.size.width)
-                let h = max(120, geo.size.height)
-                paper(scaleX: w / canvasSize.width, scaleY: h / canvasSize.height)
-                    .frame(width: w, height: h)
+                let vw = max(160, geo.size.width)
+                let vh = max(120, geo.size.height)
+                let scale = max(vw / canvasSize.width, vh / canvasSize.height) * paperOverscan
+                let paperW = canvasSize.width * scale
+                let paperH = canvasSize.height * scale
+                ZStack {
+                    deskColor
+                    paper(scale: scale)
+                        .offset(x: panOffset.width, y: panOffset.height)
+                }
+                .frame(width: vw, height: vh)
+                .clipped()
+                .contentShape(Rectangle())
+                .gesture(panGesture(viewport: CGSize(width: vw, height: vh),
+                                    paper: CGSize(width: paperW, height: paperH)),
+                         including: tool == .pan ? .all : .none)
+                .onChange(of: geo.size) { _ in
+                    // 旋转 / 尺寸变化后回到居中
+                    panOffset = .zero
+                    dragStartOffset = .zero
+                }
+                .onChange(of: tool) { newValue in
+                    // 切换工具时若拖动中，结束时保持当前位置
+                    if newValue != .pan { dragStartOffset = panOffset }
+                }
             }
         }
         .ignoresSafeArea(edges: .bottom)
@@ -184,6 +227,7 @@ struct HandwritingView: View {
 
     private var toolbar: some View {
         HStack(spacing: 8) {
+            toolButton("拖动", active: tool == .pan) { tool = .pan }
             toolButton("笔", active: tool == .pen) { tool = .pen }
             toolButton("橡皮", active: tool == .eraser) { tool = .eraser }
             toolbarDivider
@@ -237,36 +281,50 @@ struct HandwritingView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: 纸面（逻辑画布 480x360，按可用空间等比缩放，保证笔迹坐标始终一致）
+    // MARK: 纸面（A4 比例逻辑画布，显示时等比缩放，保证笔迹坐标始终一致）
 
-    /// 逻辑画布固定 480x360（保证再次打开时笔迹坐标一致），
-    /// 显示时按可用空间横向/纵向铺满（等比或非等比缩放都只影响显示，不影响落笔坐标）
-    private func paper(scaleX: CGFloat, scaleY: CGFloat) -> some View {
+    private func paper(scale: CGFloat) -> some View {
         ZStack {
-            Color(red: 0.973, green: 0.965, blue: 0.941)
-            ZStack {
-                HandwritingCanvas(drawing: $drawing,
-                                  tool: tool,
-                                  color: penColors[min(max(colorIndex, 0), penColors.count - 1)],
-                                  lineWidth: penWidth,
-                                  onReady: { view in canvasRef = view })
-                    .frame(width: canvasSize.width, height: canvasSize.height)
-                DotPatternView()
-                    .frame(width: canvasSize.width, height: canvasSize.height)
-                    .allowsHitTesting(false)
-            }
-            .frame(width: canvasSize.width, height: canvasSize.height)
-            .scaleEffect(x: scaleX, y: scaleY)
+            HandwritingCanvas(drawing: $drawing,
+                              tool: tool,
+                              color: penColors[min(max(colorIndex, 0), penColors.count - 1)],
+                              lineWidth: penWidth,
+                              isDrawingEnabled: tool != .pan,
+                              onReady: { view in canvasRef = view })
+                .frame(width: canvasSize.width, height: canvasSize.height)
+            DotPatternView()
+                .frame(width: canvasSize.width, height: canvasSize.height)
+                .allowsHitTesting(false)
         }
-        .frame(width: canvasSize.width * scaleX, height: canvasSize.height * scaleY)
-        .clipped()
-        .overlay(
-            Rectangle()
-                .fill(Color.black.opacity(0.12))
-                .frame(height: 1)
-                .allowsHitTesting(false),
-            alignment: .top
-        )
+        .frame(width: canvasSize.width, height: canvasSize.height)
+        .background(Color(red: 0.973, green: 0.965, blue: 0.941))
+        .scaleEffect(scale)
+        .frame(width: canvasSize.width * scale, height: canvasSize.height * scale)
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+    }
+
+    // MARK: 拖动画纸（把位移限制在纸张不出视口范围内）
+
+    private func panGesture(viewport: CGSize, paper: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let raw = CGSize(width: dragStartOffset.width + value.translation.width,
+                                 height: dragStartOffset.height + value.translation.height)
+                panOffset = clampOffset(raw, viewport: viewport, paper: paper)
+            }
+            .onEnded { value in
+                let raw = CGSize(width: dragStartOffset.width + value.translation.width,
+                                 height: dragStartOffset.height + value.translation.height)
+                panOffset = clampOffset(raw, viewport: viewport, paper: paper)
+                dragStartOffset = panOffset
+            }
+    }
+
+    private func clampOffset(_ o: CGSize, viewport: CGSize, paper: CGSize) -> CGSize {
+        let maxX = max(0, (paper.width - viewport.width) / 2)
+        let maxY = max(0, (paper.height - viewport.height) / 2)
+        return CGSize(width: min(max(o.width, -maxX), maxX),
+                      height: min(max(o.height, -maxY), maxY))
     }
 
     // MARK: 读写
@@ -306,7 +364,8 @@ struct HandwritingView: View {
     }
 
     private func makeThumbnailPNG() -> Data? {
-        let size = CGSize(width: 240, height: 180)
+        // 缩略图也按 A4 比例（240 × 340）
+        let size = CGSize(width: 240, height: 340)
         let scaled = drawing.image(from: CGRect(origin: .zero, size: canvasSize), scale: 0.5)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

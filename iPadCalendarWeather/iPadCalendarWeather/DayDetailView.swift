@@ -565,9 +565,9 @@ struct DayListView: View {
                     DayTheme.paper
                 }
             }
-            .frame(width: 62, height: 42)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(DayTheme.cardBorder, lineWidth: 1))
+            .frame(width: 36, height: 51)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(DayTheme.cardBorder, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(note.title)
