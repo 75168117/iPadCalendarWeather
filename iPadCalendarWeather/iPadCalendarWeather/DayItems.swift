@@ -84,6 +84,47 @@ struct DayNote: Codable, Identifiable, Equatable, Hashable {
     var updatedAt: Date
 }
 
+/// 文件来源（用于列表里的来源徽标）
+enum DayFileSource: String, Codable {
+    case wechat      // 通过微信「用其他应用打开」/ 分享导入
+    case files       // 通过系统「文件」App 选择
+    case other       // 其他外部来源
+
+    var badgeText: String {
+        switch self {
+        case .wechat: return "微信导入"
+        case .files:  return "文件 App"
+        case .other:  return "外部导入"
+        }
+    }
+}
+
+/// 某一天的一份文件（从微信群 / 文件传输助手 / 文件 App 保存进来，只读查看）
+struct DayFile: Codable, Identifiable, Equatable, Hashable {
+    var id = UUID()
+    var dateKey: String
+    var title: String            // 原始文件名（含扩展名）
+    var fileName: String         // Documents/DayFiles/<fileName>
+    var ext: String              // 小写扩展名，如 "pdf"
+    var byteSize: Int64
+    var source: DayFileSource
+    var importedAt: Date
+
+    var sizeText: String {
+        let f = ByteCountFormatter()
+        f.allowedUnits = [.useKB, .useMB, .useGB]
+        f.countStyle = .file
+        f.includesUnit = true
+        f.isAdaptive = true
+        return f.string(fromByteCount: byteSize)
+    }
+}
+
+extension Notification.Name {
+    /// 从微信 / 外部应用导入文件成功后发出，object 为 DayFile
+    static let dayFileImported = Notification.Name("dayFileImported")
+}
+
 // MARK: - 日期 / 时间格式化
 
 enum DayFormat {
@@ -143,6 +184,11 @@ final class DayItemsStore: ObservableObject {
     @Published private(set) var alarms: [DayAlarm] = []
     @Published private(set) var recordings: [DayRecording] = []
     @Published private(set) var notes: [DayNote] = []
+    @Published private(set) var files: [DayFile] = []
+    /// 最近一次导入的文件 id（列表可用于高亮）
+    @Published private(set) var lastImportedFileID: UUID?
+    /// 外部导入文件时保存到的日期：默认今天，打开某天的「当天内容」时更新为那一天
+    @Published var activeDateKey: String = DayFormat.dateKey(Date())
     /// 通知权限被拒绝时为 true（界面据此提示用户去系统设置开启）
     @Published private(set) var notificationsDenied = false
 
@@ -152,6 +198,8 @@ final class DayItemsStore: ObservableObject {
         var alarms: [DayAlarm] = []
         var recordings: [DayRecording] = []
         var notes: [DayNote] = []
+        /// 可选：兼容旧版本存档（旧文件里没有 files 字段）
+        var files: [DayFile]? = nil
     }
 
     var documentsDir: URL {
@@ -159,6 +207,7 @@ final class DayItemsStore: ObservableObject {
     }
     var recordingsDir: URL { documentsDir.appendingPathComponent("Recordings", isDirectory: true) }
     var notesDir: URL { documentsDir.appendingPathComponent("Notes", isDirectory: true) }
+    var filesDir: URL { documentsDir.appendingPathComponent("DayFiles", isDirectory: true) }
     var dataURL: URL { documentsDir.appendingPathComponent("dayitems.json") }
 
     private init() {
@@ -169,6 +218,7 @@ final class DayItemsStore: ObservableObject {
     private func ensureDirs() {
         try? fm.createDirectory(at: recordingsDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: notesDir, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: filesDir, withIntermediateDirectories: true)
     }
 
     private func load() {
@@ -177,13 +227,19 @@ final class DayItemsStore: ObservableObject {
         alarms = payload.alarms
         recordings = payload.recordings
         notes = payload.notes
+        files = payload.files ?? []
     }
 
     private func save() {
-        let payload = Payload(alarms: alarms, recordings: recordings, notes: notes)
+        let payload = Payload(alarms: alarms, recordings: recordings, notes: notes, files: files)
         if let data = try? JSONEncoder().encode(payload) {
             try? data.write(to: dataURL, options: .atomic)
         }
+    }
+
+    /// 打开某天的「当天内容」时调用，决定之后从微信等外部导入的文件存到哪一天
+    func setActiveDay(_ dateKey: String) {
+        activeDateKey = dateKey
     }
 
     // MARK: 查询
@@ -231,6 +287,12 @@ final class DayItemsStore: ObservableObject {
         notes
             .filter { $0.dateKey == dateKey }
             .sorted { $0.updatedAt < $1.updatedAt }
+    }
+
+    func filesFor(_ dateKey: String) -> [DayFile] {
+        files
+            .filter { $0.dateKey == dateKey }
+            .sorted { $0.importedAt > $1.importedAt }
     }
 
     // MARK: 闹钟
@@ -493,6 +555,59 @@ final class DayItemsStore: ObservableObject {
         try? fm.removeItem(at: noteDrawingURL(note))
         try? fm.removeItem(at: noteThumbURL(note))
         notes.removeAll { $0.id == note.id }
+        save()
+    }
+
+    // MARK: 文件（从微信 / 文件 App 导入，保存到某一天）
+
+    func fileURL(_ file: DayFile) -> URL {
+        filesDir.appendingPathComponent(file.fileName)
+    }
+
+    /// 把外部文件复制到 App 自己的 DayFiles 目录并登记到指定日期
+    @discardableResult
+    func importFile(from url: URL, dateKey: String? = nil, source: DayFileSource = .other) -> DayFile? {
+        ensureDirs()
+        let key = dateKey ?? activeDateKey
+        let original = url.lastPathComponent
+        guard !original.isEmpty else { return nil }
+        let ext = (original as NSString).pathExtension.lowercased()
+        let id = UUID()
+        let storedName = id.uuidString + (ext.isEmpty ? "" : "." + ext)
+        let dest = filesDir.appendingPathComponent(storedName)
+        do {
+            try fm.copyItem(at: url, to: dest)
+        } catch {
+            return nil
+        }
+        let attrs = try? fm.attributesOfItem(atPath: dest.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        let file = DayFile(id: id,
+                           dateKey: key,
+                           title: original,
+                           fileName: storedName,
+                           ext: ext,
+                           byteSize: size,
+                           source: source,
+                           importedAt: Date())
+        files.append(file)
+        lastImportedFileID = id
+        save()
+        return file
+    }
+
+    /// 处理「用其他应用打开 / 分享到日历助手」传入的文件 URL
+    func handleIncomingFile(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        if let f = importFile(from: url, source: .wechat) {
+            NotificationCenter.default.post(name: .dayFileImported, object: f)
+        }
+    }
+
+    func deleteFile(_ file: DayFile) {
+        try? fm.removeItem(at: fileURL(file))
+        files.removeAll { $0.id == file.id }
         save()
     }
 }

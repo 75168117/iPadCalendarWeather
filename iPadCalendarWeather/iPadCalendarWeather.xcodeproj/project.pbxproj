@@ -22,6 +22,7 @@
 		A10000000000000000000047 /* RecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* RecordingView.swift */; };
 		A10000000000000000000048 /* HandwritingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* HandwritingView.swift */; };
 		A10000000000000000000049 /* AlarmRinger.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000039 /* AlarmRinger.swift */; };
+		A1000000000000000000004A /* DayFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003A /* DayFilesView.swift */; };
 /* End PBXBuildFile section */
 /* Begin PBXFileReference section */
 		A1000000000000000000000E /* iPadCalendarWeather.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iPadCalendarWeather.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -42,6 +43,8 @@
 		A10000000000000000000037 /* RecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordingView.swift"; sourceTree = "<group>"; };
 		A10000000000000000000038 /* HandwritingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HandwritingView.swift"; sourceTree = "<group>"; };
 		A10000000000000000000039 /* AlarmRinger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AlarmRinger.swift"; sourceTree = "<group>"; };
+		A1000000000000000000003A /* DayFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DayFilesView.swift"; sourceTree = "<group>"; };
+		A1000000000000000000003B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFrameworksBuildPhase section */
 		A10000000000000000000006 /* Frameworks */ = {
@@ -71,6 +74,8 @@
 				A10000000000000000000037 /* RecordingView.swift */,
 				A10000000000000000000038 /* HandwritingView.swift */,
 				A10000000000000000000039 /* AlarmRinger.swift */,
+				A1000000000000000000003A /* DayFilesView.swift */,
+				A1000000000000000000003B /* Info.plist */,
 				A10000000000000000000016 /* Assets.xcassets */,
 				A10000000000000000000018 /* Preview Content */,
 				A10000000000000000000003 /* Products */,
@@ -174,6 +179,7 @@
 				A10000000000000000000047 /* RecordingView.swift in Sources */,
 				A10000000000000000000048 /* HandwritingView.swift in Sources */,
 				A10000000000000000000049 /* AlarmRinger.swift in Sources */,
+				A1000000000000000000004A /* DayFilesView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -242,6 +248,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iPadCalendarWeather/Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "日历助手";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "用于获取您所在位置的实时天气";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于录制当天日期的语音备忘";
@@ -271,6 +278,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iPadCalendarWeather/Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "日历助手";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "用于获取您所在位置的实时天气";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于录制当天日期的语音备忘";

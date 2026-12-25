@@ -212,6 +212,19 @@ struct ContentView: View {
         .fullScreenCover(item: $dayDetail) { target in
             DayDetailView(date: target.date)
         }
+        // 从微信「用其他应用打开」/ 分享到日历助手时，系统把文件 URL 传进来，直接保存到当天
+        .onOpenURL { url in
+            DayItemsStore.shared.handleIncomingFile(url)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dayFileImported)) { note in
+            guard let f = note.object as? DayFile else { return }
+            // 当天内容页没打开时，直接为文件所属日期打开它，方便立刻看到刚保存的文件
+            if dayDetail == nil {
+                showCitySheet = false
+                let date = DayFormat.date(fromKey: f.dateKey) ?? Date()
+                dayDetail = DayDetailTarget(date: date)
+            }
+        }
         .onChange(of: ringer.ringing?.id) { newValue in
             // 闹钟响铃时关掉正在展示的弹窗/全屏页，保证响铃界面在最上层
             if newValue != nil {

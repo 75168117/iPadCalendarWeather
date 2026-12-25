@@ -125,8 +125,8 @@ struct DaySectionHeader: View {
                 .foregroundColor(DayTheme.text3)
         }
         .padding(.horizontal, 4)
-        .padding(.top, 18)
-        .padding(.bottom, 9)
+        .padding(.top, 14)
+        .padding(.bottom, 7)
     }
 }
 
@@ -134,37 +134,38 @@ struct DayAddButton: View {
     let title: String
     let hint: String
     let tint: Color
+    var icon: String = "plus"
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8)
+                    RoundedRectangle(cornerRadius: 7)
                         .fill(tint.opacity(0.16))
-                        .frame(width: 26, height: 26)
-                    Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .bold))
+                        .frame(width: 24, height: 24)
+                    Image(systemName: icon)
+                        .font(.system(size: icon == "plus" ? 12 : 11, weight: .bold))
                         .foregroundColor(tint)
                 }
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14.5, weight: .semibold))
                     .foregroundColor(DayTheme.text)
                 Spacer(minLength: 8)
                 Text(hint)
-                    .font(.system(size: 12))
+                    .font(.system(size: 11.5))
                     .foregroundColor(DayTheme.text3)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.75)
             }
-            .padding(.horizontal, 13)
-            .frame(height: 46)
-            .background(Color.black.opacity(0.025), in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 12)
+            .frame(height: 42)
+            .background(Color.black.opacity(0.02), in: RoundedRectangle(cornerRadius: 12))
             .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(Color.black.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color.black.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
             )
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
     }
