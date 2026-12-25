@@ -229,6 +229,7 @@ final class DayItemsStore: ObservableObject {
         recordings = payload.recordings
         notes = payload.notes
         files = payload.files ?? []
+        repairFilesMetadata()
     }
 
     private func save() {
@@ -565,6 +566,72 @@ final class DayItemsStore: ObservableObject {
         filesDir.appendingPathComponent(file.fileName)
     }
 
+    /// 给 QuickLook 预览用的临时副本：文件名用对用户友好的显示标题（「微信图片 1.jpg」），
+    /// 这样预览界面标题栏不会露出内部存储用的 UUID 文件名
+    func previewURL(for file: DayFile) -> URL {
+        let src = fileURL(file)
+        guard fm.fileExists(atPath: src.path) else { return src }
+        let dir = fm.temporaryDirectory
+            .appendingPathComponent("DayFilePreview", isDirectory: true)
+            .appendingPathComponent(file.id.uuidString, isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var name = Self.sanitizeFileName(file.title)
+        if (name as NSString).pathExtension.isEmpty && !file.ext.isEmpty {
+            name += "." + file.ext
+        }
+        if name.isEmpty { name = "文件" + (file.ext.isEmpty ? "" : "." + file.ext) }
+        let dest = dir.appendingPathComponent(name)
+        try? fm.removeItem(at: dest)
+        do {
+            try fm.copyItem(at: src, to: dest)
+            return dest
+        } catch {
+            return src
+        }
+    }
+
+    static func sanitizeFileName(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bad = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")
+        s = s.components(separatedBy: bad).joined(separator: "_")
+        if s.count > 80 {
+            let ext = (s as NSString).pathExtension
+            let base = (s as NSString).deletingPathExtension
+            let keep = max(8, 80 - ext.count - 1)
+            s = String(base.prefix(keep)) + (ext.isEmpty ? "" : "." + ext)
+        }
+        return s
+    }
+
+    /// 复制外部文件到本机目录：走 NSFileCoordinator，兼容微信 / 文件 Provider 给出的协作式 URL
+    private func copyExternalFile(from url: URL, to dest: URL) -> Bool {
+        var copied = false
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: nil) { readURL in
+            do {
+                if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+                try fm.copyItem(at: readURL, to: dest)
+                copied = true
+            } catch {
+                // 某些 Provider 只允许按字节读取，退回 Data 方式
+                if let data = try? Data(contentsOf: readURL), !data.isEmpty {
+                    do {
+                        try data.write(to: dest, options: .atomic)
+                        copied = true
+                    } catch {
+                        copied = false
+                    }
+                }
+            }
+        }
+        if !copied {
+            if let data = try? Data(contentsOf: url), !data.isEmpty {
+                try? data.write(to: dest, options: .atomic)
+                copied = fm.fileExists(atPath: dest.path)
+            }
+        }
+        return copied
+    }
+
     /// 把外部文件复制到 App 自己的 DayFiles 目录并登记到指定日期
     @discardableResult
     func importFile(from url: URL, dateKey: String? = nil, source: DayFileSource = .other) -> DayFile? {
@@ -572,17 +639,29 @@ final class DayItemsStore: ObservableObject {
         let key = dateKey ?? activeDateKey
         let original = url.lastPathComponent
         guard !original.isEmpty else { return nil }
-        // 微信等转发的图片/文件常常没有后缀，或名字都是同一串临时名：
-        // 先根据内容特征码（必要时再看系统类型）补出真实后缀，再生成不重名的友好标题
-        let ext = Self.resolveExtension(for: url)
+        // 微信等转发的图片/文件常常带着 .pic_hd / .pic / .dat 这类内部后缀，或名字都是同一串临时名：
+        // 先按文件头判断真实格式（jpg/png/heic…）再补出正确后缀，最后生成不重名的友好标题
+        let rawExt = url.pathExtension.lowercased()
+        let sniffed = Self.sniffExtension(of: url)
+        var ext = Self.resolveExtension(for: url)
+        let weirdRawExt = rawExt.isEmpty || Self.wechatTempExtensions.contains(rawExt)
+        // 文件头没认出来、原后缀又是微信临时后缀时，再试一次系统解码：能解码就统一转成标准 JPEG 保存
+        var normalizedJPEG: Data? = nil
+        if weirdRawExt,
+           !(sniffed.map { Self.strongSniffExtensions.contains($0) } ?? false),
+           let img = UIImage(contentsOfFile: url.path),
+           let jpg = img.jpegData(compressionQuality: 0.92) {
+            ext = "jpg"
+            normalizedJPEG = jpg
+        }
         let title = uniqueFileTitle(rawName: original, ext: ext, dateKey: key, source: source)
         let id = UUID()
         let storedName = id.uuidString + (ext.isEmpty ? "" : "." + ext)
         let dest = filesDir.appendingPathComponent(storedName)
-        do {
-            if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-            try fm.copyItem(at: url, to: dest)
-        } catch {
+        if let jpg = normalizedJPEG {
+            try? fm.removeItem(at: dest)
+            do { try jpg.write(to: dest, options: .atomic) } catch { return nil }
+        } else if !copyExternalFile(from: url, to: dest) {
             return nil
         }
         let attrs = try? fm.attributesOfItem(atPath: dest.path)
@@ -601,21 +680,40 @@ final class DayItemsStore: ObservableObject {
         return file
     }
 
-    /// 推断文件后缀：优先原文件名 → 内容特征码 → 系统 UTType
+    /// 微信 / 其他应用转发文件时常见的临时后缀（文件内容其实是标准图片或文档）
+    static let wechatTempExtensions: Set<String> = ["pic_hd", "pic", "dat", "wxgf", "tmp", "file", "jpg_hd", "jpeg_hd"]
+
+    /// 文件头可以明确判定的「强类型」内容：识别到这些类型就以内容为准，忽略原后缀
+    private static let strongSniffExtensions: Set<String> = ["jpg", "png", "gif", "webp", "heic", "avif", "bmp", "tif", "pdf", "mp4", "mov"]
+
+    /// 推断文件后缀：内容特征码（强类型）优先 → 正常的原后缀 → 其他特征码 → 系统 UTType
     static func resolveExtension(for url: URL) -> String {
-        let nameExt = (url.lastPathComponent as NSString).pathExtension
-        if !nameExt.isEmpty { return nameExt.lowercased() }
-        if let sniffed = sniffExtension(of: url) { return sniffed }
+        let rawExt = url.pathExtension.lowercased()
+        let sniffed = sniffExtension(of: url)
+        // 1) 文件头能明确识别出图片 / PDF / 视频：以内容为准。
+        //    微信「用其他应用打开」图片时经常给出 55.pic_hd / xxx.pic / 无后缀 的缓存文件，
+        //    文件头却是标准 JPEG/PNG/HEIC，必须纠正后缀才能被 QuickLook 正常预览
+        if let s = sniffed, strongSniffExtensions.contains(s) {
+            return s
+        }
+        // 2) 原后缀不是微信临时后缀：保留（docx/xlsx 这类 zip 容器不能被误判成 zip）
+        if !rawExt.isEmpty, !wechatTempExtensions.contains(rawExt) {
+            return rawExt
+        }
+        // 3) 其余情况：用文件头推断
+        if let s = sniffed { return s }
         if let values = try? url.resourceValues(forKeys: [.contentTypeKey]),
            let type = values.contentType,
            type != .item, type != .data,
            let ext = type.preferredFilenameExtension, !ext.isEmpty {
             return ext.lowercased()
         }
+        // 老版本微信的 .pic_hd / .pic 实际就是 JPEG
+        if rawExt == "pic_hd" || rawExt == "pic" { return "jpg" }
         return ""
     }
 
-    /// 读取文件头几十个字节判断常见格式（主要解决微信传图没有扩展名的问题）
+    /// 读取文件头几十个字节判断常见格式（主要解决微信传图没有扩展名 / 后缀不对的问题）
     static func sniffExtension(of url: URL) -> String? {
         guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? fh.close() }
@@ -630,7 +728,7 @@ final class DayItemsStore: ObservableObject {
         if b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50 { return "webp" }
         if b[4] == 0x66 && b[5] == 0x74 && b[6] == 0x79 && b[7] == 0x70 {
             let brand = String(bytes: b[8..<12], encoding: .ascii) ?? ""
-            if brand.hasPrefix("heic") || brand.hasPrefix("heix") || brand.hasPrefix("mif1") || brand.hasPrefix("msf1") { return "heic" }
+            if brand.hasPrefix("heic") || brand.hasPrefix("heix") || brand.hasPrefix("hevc") || brand.hasPrefix("hevx") || brand.hasPrefix("mif1") || brand.hasPrefix("msf1") { return "heic" }
             if brand == "avif" || brand == "avis" { return "avif" }
             if brand.hasPrefix("qt") { return "mov" }
             return "mp4"
@@ -641,15 +739,16 @@ final class DayItemsStore: ObservableObject {
 
     static func isImageExtension(_ ext: String) -> Bool {
         switch ext.lowercased() {
-        case "jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tif", "tiff", "avif":
+        case "jpg", "jpeg", "jfif", "png", "heic", "heif", "gif", "webp", "bmp", "tif", "tiff", "avif":
             return true
         default:
             return false
         }
     }
 
-    /// 生成该日期下不重名的文件标题：微信转发的文件常常都叫同一串临时名，这里改成「图片 1」「文件 1」这类可读名字
-    private func uniqueFileTitle(rawName: String, ext: String, dateKey: String, source: DayFileSource) -> String {
+    /// 生成该日期下不重名的文件标题：微信转发的文件常常都叫同一串临时名（如 55.pic_hd），
+    /// 这里改成「微信图片 1.jpg」「微信文件 1.pdf」这类可读名字
+    private func uniqueFileTitle(rawName: String, ext: String, dateKey: String, source: DayFileSource, excluding id: UUID? = nil) -> String {
         let base = (rawName as NSString).deletingPathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = base.lowercased()
         let genericNames: Set<String> = ["", "file", "tmp", "temp", "image", "img", "photo", "pic", "picture",
@@ -660,9 +759,11 @@ final class DayItemsStore: ObservableObject {
         }
         let looksRandom = asciiOnly && base.count >= 16 && base.contains(where: { $0.isNumber })
         let looksTemp = lower.hasPrefix("tmp_") || lower.hasPrefix("tmp-") || lower.hasPrefix("wx_camera")
-        let generic = genericNames.contains(lower) || looksRandom || looksTemp
+        // 微信缓存图片常常就是 55.pic_hd / 344.pic_hd 这种纯数字名
+        let digitsOnly = !base.isEmpty && base.allSatisfy { $0.isNumber }
+        let generic = genericNames.contains(lower) || looksRandom || looksTemp || digitsOnly
         let suffix = ext.isEmpty ? "" : "." + ext
-        let existing = Set(files.filter { $0.dateKey == dateKey }.map { $0.title })
+        let existing = Set(files.filter { $0.dateKey == dateKey && $0.id != id }.map { $0.title })
         if generic {
             let prefix: String
             if Self.isImageExtension(ext) {
@@ -680,10 +781,60 @@ final class DayItemsStore: ObservableObject {
         return "\(base) (\(n))\(suffix)"
     }
 
-    /// 处理「用其他应用打开 / 分享到日历助手」传入的文件 URL
+    /// 修正历史导入的文件记录：早期版本把微信的 55.pic_hd 当作真实后缀直接存下来，
+    /// 读取时按文件头重新判定后缀并改成友好标题，旧数据也能自动恢复成可预览的图片
+    private func repairFilesMetadata() {
+        guard !files.isEmpty else { return }
+        var changed = false
+        for i in files.indices {
+            let f = files[i]
+            let stored = filesDir.appendingPathComponent(f.fileName)
+            guard fm.fileExists(atPath: stored.path) else { continue }
+            var newExt = f.ext.lowercased()
+            if let s = Self.sniffExtension(of: stored), Self.strongSniffExtensions.contains(s) {
+                newExt = s
+            } else if Self.wechatTempExtensions.contains(newExt) {
+                newExt = "jpg"
+            }
+            let titleExt = (f.title as NSString).pathExtension.lowercased()
+            let titleBase = (f.title as NSString).deletingPathExtension
+            let baseLower = titleBase.lowercased()
+            let digitsOnly = !titleBase.isEmpty && titleBase.allSatisfy { $0.isNumber }
+            let genericBases: Set<String> = ["", "file", "tmp", "temp", "image", "img", "photo", "pic", "picture", "wxfile"]
+            let titleIsWeird = digitsOnly
+                || genericBases.contains(baseLower)
+                || titleExt.isEmpty
+                || Self.wechatTempExtensions.contains(titleExt)
+                || titleExt != newExt
+            let newTitle = titleIsWeird
+                ? uniqueFileTitle(rawName: f.title, ext: newExt, dateKey: f.dateKey, source: f.source, excluding: f.id)
+                : f.title
+            if newExt != f.ext || newTitle != f.title {
+                files[i].ext = newExt
+                files[i].title = newTitle
+                changed = true
+            }
+        }
+        if changed { save() }
+    }
+
+    /// 处理「用其他应用打开 / 分享到日历助手」传入的文件（或目录）URL
     func handleIncomingFile(_ url: URL) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+            // 少数分享方式会把文件放在一个目录里传进来：逐个导入目录里的普通文件
+            let e = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+            while let u = e?.nextObject() as? URL {
+                let vals = try? u.resourceValues(forKeys: [.isRegularFileKey])
+                guard vals?.isRegularFile == true else { continue }
+                if let f = importFile(from: u, source: .wechat) {
+                    NotificationCenter.default.post(name: .dayFileImported, object: f)
+                }
+            }
+            return
+        }
         if let f = importFile(from: url, source: .wechat) {
             NotificationCenter.default.post(name: .dayFileImported, object: f)
         }

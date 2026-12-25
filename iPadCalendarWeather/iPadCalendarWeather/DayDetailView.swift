@@ -85,7 +85,7 @@ struct DayDetailView: View {
             }
         }
         .fullScreenCover(item: $previewFile) { file in
-            FilePreviewSheet(file: file, url: items.fileURL(file))
+            FilePreviewSheet(file: file, url: items.previewURL(for: file))
         }
         .animation(.easeInOut(duration: 0.16), value: page)
         .onAppear {
