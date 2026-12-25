@@ -594,7 +594,9 @@ struct ContentView: View {
         let year = id / 12
         let month = id % 12 + 1
         let cs = Self.cachedCells(id)
-        let rows = max(1, Int(ceil(Double(cs.count) / 7.0)))
+        // 所有月份统一按 6 行高度渲染：每页等高，初次进入定位更准，
+        // 月份标题栏始终紧贴星期栏下方，翻页时也不会上下跳动
+        let rows = 6
         return VStack(spacing: 0) {
             Text("\(year)年\(month)月")
                 .font(.system(size: u * 0.0145, weight: .medium))
@@ -697,8 +699,8 @@ struct ContentView: View {
 
                         if hasAlarm {
                             alarmBadge(u: u)
-                                .padding(.top, u * 0.007)
-                                .padding(.leading, u * 0.009)
+                                .padding(.top, u * 0.0015)
+                                .padding(.leading, u * 0.002)
                         }
                     }
                     .contentShape(Rectangle())
