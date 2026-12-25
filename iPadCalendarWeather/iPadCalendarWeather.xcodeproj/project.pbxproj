@@ -13,6 +13,14 @@
 		A10000000000000000000024 /* WeatherService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* WeatherService.swift */; };
 		A10000000000000000000025 /* WeatherIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* WeatherIcon.swift */; };
 		A10000000000000000000026 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* Assets.xcassets */; };
+		A10000000000000000000041 /* DayItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000031 /* DayItems.swift */; };
+		A10000000000000000000042 /* HolidayStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000032 /* HolidayStore.swift */; };
+		A10000000000000000000043 /* DayTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000033 /* DayTheme.swift */; };
+		A10000000000000000000044 /* DayDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034 /* DayDetailView.swift */; };
+		A10000000000000000000045 /* AlarmEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000035 /* AlarmEditView.swift */; };
+		A10000000000000000000046 /* HolidaySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036 /* HolidaySettingsView.swift */; };
+		A10000000000000000000047 /* RecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* RecordingView.swift */; };
+		A10000000000000000000048 /* HandwritingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* HandwritingView.swift */; };
 /* End PBXBuildFile section */
 /* Begin PBXFileReference section */
 		A1000000000000000000000E /* iPadCalendarWeather.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iPadCalendarWeather.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -24,6 +32,14 @@
 		A10000000000000000000015 /* WeatherIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WeatherIcon.swift"; sourceTree = "<group>"; };
 		A10000000000000000000016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A10000000000000000000017 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
+		A10000000000000000000031 /* DayItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DayItems.swift"; sourceTree = "<group>"; };
+		A10000000000000000000032 /* HolidayStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HolidayStore.swift"; sourceTree = "<group>"; };
+		A10000000000000000000033 /* DayTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DayTheme.swift"; sourceTree = "<group>"; };
+		A10000000000000000000034 /* DayDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DayDetailView.swift"; sourceTree = "<group>"; };
+		A10000000000000000000035 /* AlarmEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AlarmEditView.swift"; sourceTree = "<group>"; };
+		A10000000000000000000036 /* HolidaySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HolidaySettingsView.swift"; sourceTree = "<group>"; };
+		A10000000000000000000037 /* RecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordingView.swift"; sourceTree = "<group>"; };
+		A10000000000000000000038 /* HandwritingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HandwritingView.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFrameworksBuildPhase section */
 		A10000000000000000000006 /* Frameworks */ = {
@@ -44,6 +60,14 @@
 				A10000000000000000000013 /* LunarData.swift */,
 				A10000000000000000000014 /* WeatherService.swift */,
 				A10000000000000000000015 /* WeatherIcon.swift */,
+				A10000000000000000000031 /* DayItems.swift */,
+				A10000000000000000000032 /* HolidayStore.swift */,
+				A10000000000000000000033 /* DayTheme.swift */,
+				A10000000000000000000034 /* DayDetailView.swift */,
+				A10000000000000000000035 /* AlarmEditView.swift */,
+				A10000000000000000000036 /* HolidaySettingsView.swift */,
+				A10000000000000000000037 /* RecordingView.swift */,
+				A10000000000000000000038 /* HandwritingView.swift */,
 				A10000000000000000000016 /* Assets.xcassets */,
 				A10000000000000000000018 /* Preview Content */,
 				A10000000000000000000003 /* Products */,
@@ -138,6 +162,14 @@
 				A10000000000000000000023 /* LunarData.swift in Sources */,
 				A10000000000000000000024 /* WeatherService.swift in Sources */,
 				A10000000000000000000025 /* WeatherIcon.swift in Sources */,
+				A10000000000000000000041 /* DayItems.swift in Sources */,
+				A10000000000000000000042 /* HolidayStore.swift in Sources */,
+				A10000000000000000000043 /* DayTheme.swift in Sources */,
+				A10000000000000000000044 /* DayDetailView.swift in Sources */,
+				A10000000000000000000045 /* AlarmEditView.swift in Sources */,
+				A10000000000000000000046 /* HolidaySettingsView.swift in Sources */,
+				A10000000000000000000047 /* RecordingView.swift in Sources */,
+				A10000000000000000000048 /* HandwritingView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -208,6 +240,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "日历助手";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "用于获取您所在位置的实时天气";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于录制当天日期的语音备忘";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
@@ -236,6 +269,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "日历助手";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "用于获取您所在位置的实时天气";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于录制当天日期的语音备忘";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;

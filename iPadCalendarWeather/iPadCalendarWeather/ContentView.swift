@@ -105,6 +105,7 @@ struct ContentView: View {
     @State private var programmaticScroll = false
     @State private var didInitialScroll = false
     @State private var showCitySheet = false
+    @State private var dayDetail: DayDetailTarget?
     @State private var citySearch = ""
     @State private var batteryLevel: Float = -1
     @State private var midnightTimer: Timer?
@@ -158,6 +159,7 @@ struct ContentView: View {
             UIDevice.current.isBatteryMonitoringEnabled = true
             batteryLevel = UIDevice.current.batteryLevel
             scheduleMidnightRefresh()
+            HolidayStore.shared.autoCheckIfNeeded()
             Task {
                 await store.load()
                 weatherSettled = true
@@ -175,6 +177,7 @@ struct ContentView: View {
             if phase == .active {
                 // 后台期间跨过零点或改了时区：回到前台先补一次日期切换检查
                 scheduleMidnightRefresh()
+                HolidayStore.shared.autoCheckIfNeeded()
                 if Calendar.current.startOfDay(for: Date()) != today {
                     handleDayChange()
                 } else if let t = store.lastUpdated, Date().timeIntervalSince(t) > 120 {
@@ -187,6 +190,10 @@ struct ContentView: View {
             midnightTimer = nil
         }
         .sheet(isPresented: $showCitySheet) { citySheet }
+        .sheet(item: $dayDetail) { target in
+            DayDetailView(date: target.date)
+                .presentationDetents([.large])
+        }
         .onChange(of: calendarReady) { _ in tryDismissSplash() }
         .onChange(of: weatherSettled) { _ in tryDismissSplash() }
     }
@@ -661,6 +668,10 @@ struct ContentView: View {
                     )
                     .contentShape(Rectangle())
                     .onTapGesture { selectedDate = date }
+                    .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 30) {
+                        selectedDate = date
+                        dayDetail = DayDetailTarget(date: date)
+                    }
                 case .empty:
                     Color.clear
                 }
