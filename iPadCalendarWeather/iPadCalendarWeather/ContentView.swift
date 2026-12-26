@@ -918,7 +918,8 @@ struct ContentView: View {
                     let dateKey = DayFormat.dateKey(date)
                     let isMultiOn = multiSelectMode && multiSelectedKeys.contains(dateKey)
                     let cellMarks = marks.marks(on: dateKey)
-                    let firstMark = cellMarks.first
+                    /// 同一天多个标记分配互不相同的颜色（保留各自原色，冲突时顺延到未用色）
+                    let displayMarkColors = Self.distinctMarkColors(cellMarks)
                     let numberRed = isWeekend || (info?.isFestive ?? false)
                     let daysInMonth = cal.range(of: .day, in: .month, for: date)?.count ?? 31
                     // 同一组里相邻的日期（同一行、同一月内）连成一条色带：只在整段首尾做圆角
@@ -928,8 +929,6 @@ struct ContentView: View {
                     let nextKey = cal.date(byAdding: .day, value: 1, to: date).map { DayFormat.dateKey($0) } ?? ""
                     let multiRunStart = isRowStart || !multiSelectedKeys.contains(prevKey)
                     let multiRunEnd = isRowEnd || !multiSelectedKeys.contains(nextKey)
-                    let markRunStart = firstMark.map { isRowStart || !$0.dateKeys.contains(prevKey) } ?? true
-                    let markRunEnd = firstMark.map { isRowEnd || !$0.dateKeys.contains(nextKey) } ?? true
                     let tone = info?.labelTone ?? .normal
                     let labelColor: Color = {
                         switch tone {
@@ -969,15 +968,15 @@ struct ContentView: View {
                         }
 
                         // 小高度横条标识（连续日期无缝相连，横条内直接显示标识名）
+                        // 同一天有多个标记时各自用不同颜色、自下而上堆叠显示
                         if isMultiOn {
                             markBar(aliasText.isEmpty ? "未命名" : aliasText,
                                     color: multiGroupColor, editing: true,
                                     runStart: multiRunStart, runEnd: multiRunEnd, u: u)
-                        } else if let mark = firstMark {
-                            let extra = cellMarks.count - 1
-                            markBar(extra > 0 ? "\(mark.title) +\(extra)" : mark.title,
-                                    color: DayMarkPalette.color(mark.colorIndex), editing: false,
-                                    runStart: markRunStart, runEnd: markRunEnd, u: u)
+                        } else if !cellMarks.isEmpty {
+                            stackedMarkBars(cellMarks, colors: displayMarkColors,
+                                            isRowStart: isRowStart, isRowEnd: isRowEnd,
+                                            prevKey: prevKey, nextKey: nextKey, u: u)
                         }
 
                         VStack(spacing: u * 0.004) {
@@ -1049,11 +1048,10 @@ struct ContentView: View {
         }
     }
 
-    /// 小高度横条标识：连续日期无缝相连成一条横条，只在整段首尾做圆角，横条内显示标识名
-    private func markBar(_ label: String, color: Color, editing: Bool,
-                         runStart: Bool, runEnd: Bool, u: CGFloat) -> some View {
-        let barH = u * 0.021
-        let radius = barH * 0.42
+    /// 小高度横条本体（供单条或堆叠复用）
+    private func markBarContent(_ label: String, color: Color, editing: Bool,
+                                runStart: Bool, runEnd: Bool, u: CGFloat, height: CGFloat) -> some View {
+        let radius = height * 0.42
         let sideInset = u * 0.005
         let shape = UnevenRoundedRectangle(
             topLeadingRadius: runStart ? radius : 0,
@@ -1065,19 +1063,69 @@ struct ContentView: View {
         return ZStack {
             shape.fill(color.opacity(editing ? 0.92 : 0.95))
             Text(label)
-                .font(.system(size: u * 0.011, weight: .bold))
+                .font(.system(size: height * 0.52, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
                 .truncationMode(.tail)
                 .padding(.horizontal, u * 0.006)
         }
-        .frame(maxWidth: .infinity, minHeight: barH, maxHeight: barH)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         .padding(.leading, runStart ? sideInset : 0)
         .padding(.trailing, runEnd ? sideInset : 0)
+    }
+
+    /// 单条横条（贴底）
+    private func markBar(_ label: String, color: Color, editing: Bool,
+                         runStart: Bool, runEnd: Bool, u: CGFloat) -> some View {
+        markBarContent(label, color: color, editing: editing,
+                       runStart: runStart, runEnd: runEnd, u: u, height: u * 0.021)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .padding(.bottom, u * 0.006)
+            .allowsHitTesting(false)
+    }
+
+    /// 同一天多个标记：用互不相同的颜色、自下而上堆叠（最多 3 条，超出时在最后一条追加 +N）
+    private func stackedMarkBars(_ marksOnDay: [DayMark], colors: [Int],
+                                 isRowStart: Bool, isRowEnd: Bool,
+                                 prevKey: String, nextKey: String, u: CGFloat) -> some View {
+        let limit = 3
+        let shown = min(marksOnDay.count, limit)
+        let barH = u * 0.018
+        return VStack(spacing: u * 0.002) {
+            ForEach(0..<shown, id: \.self) { i in
+                let mark = marksOnDay[i]
+                let color = DayMarkPalette.color(colors[i])
+                let rStart = isRowStart || !mark.dateKeys.contains(prevKey)
+                let rEnd = isRowEnd || !mark.dateKeys.contains(nextKey)
+                let extra = (i == shown - 1) ? (marksOnDay.count - shown) : 0
+                let label = extra > 0 ? "\(mark.title) +\(extra)" : mark.title
+                markBarContent(label, color: color, editing: false,
+                               runStart: rStart, runEnd: rEnd, u: u, height: barH)
+            }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .padding(.bottom, u * 0.006)
+        .padding(.bottom, u * 0.005)
         .allowsHitTesting(false)
+    }
+
+    /// 同一天多个标记分配互不相同的颜色（尽量保留各自原色，冲突时顺延到未使用色）
+    private static func distinctMarkColors(_ marksOnDay: [DayMark]) -> [Int] {
+        let count = DayMarkPalette.colors.count
+        var used = Set<Int>()
+        var result: [Int] = []
+        for mark in marksOnDay {
+            var idx = max(0, min(count - 1, mark.colorIndex))
+            if used.contains(idx) {
+                for step in 1..<count {
+                    let candidate = (idx + step) % count
+                    if !used.contains(candidate) { idx = candidate; break }
+                }
+            }
+            used.insert(idx)
+            result.append(idx)
+        }
+        return result
     }
 
     /// 日期格子左上角的小方框「闹」角标
@@ -1224,8 +1272,8 @@ struct ContentView: View {
         reanchorMonth(target)
     }
 
-    private func exitMultiSelect() {
-        let keep = anchorMonthID ?? visibleMonthID
+    private func exitMultiSelect(jumpToMonth: Int? = nil) {
+        let keep = jumpToMonth ?? (anchorMonthID ?? visibleMonthID)
         multiSelectMode = false
         multiEditingMark = nil
         multiSelectedKeys.removeAll()
@@ -1235,6 +1283,7 @@ struct ContentView: View {
     }
 
     /// 保存当前多选：新建一个标记，或更新正在编辑的标记（别名留空时用「未命名标记」）
+    /// 保存后把日历定位到这个标记第一个日期所在的月份，方便立刻看到刚设好的标识
     private func saveMultiMark() {
         let keys = multiSelectedKeys.sorted()
         guard !keys.isEmpty else { return }
@@ -1245,7 +1294,8 @@ struct ContentView: View {
         } else {
             marks.addMark(title: title, dateKeys: keys, colorIndex: multiColorIndex)
         }
-        exitMultiSelect()
+        let targetMonth = keys.first.flatMap { DayFormat.date(fromKey: $0) }.map { Self.monthID(for: $0) }
+        exitMultiSelect(jumpToMonth: targetMonth)
     }
 
     /// 进入/退出多选时操作条出现或消失，日历区域高度会变化，LazyVStack 里的月份高度跟着变，
