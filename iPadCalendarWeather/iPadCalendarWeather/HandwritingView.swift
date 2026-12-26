@@ -621,69 +621,65 @@ struct HandwritingView: View {
         return miniIDs.contains(machine) ? 326 : 264
     }
 
-    /// 当前画布显示比例：纸张宽度（毫米）× 每毫米屏幕点数 ÷ 逻辑宽度 480
-    private var displayScale: CGFloat {
+    /// 纸张按屏幕物理像素密度换算出的「真实物理尺寸」显示比例（不同 iPad 机型自动适配 PPI）
+    private var physicalScale: CGFloat {
         let pointsPerInch = Self.screenPPI / max(1, UIScreen.main.scale)
         let pointsPerMM = pointsPerInch / 25.4
         return pointsPerMM * paperWidthMM / logicalWidth
     }
 
+    /// 默认按真实物理尺寸（A4 = 210×297mm）；若纸张超出可用区域则等比缩小到刚好完整可见
+    private func displayScale(viewport: CGSize) -> CGFloat {
+        let fitPad = min(viewport.width, viewport.height) * 0.02
+        let fit = min(max(80, viewport.width - fitPad) / paperOuterSize.width,
+                      max(80, viewport.height - fitPad) / paperOuterSize.height)
+        return min(physicalScale, fit)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            DayNavBar(title: existing == nil ? "手写" : "编辑手写", backTitle: "返回", onBack: onBack) {
-                HStack(spacing: 10) {
-                    // 原底部提示挪到右上角（保存按钮左侧）
-                    Text(hintText)
-                        .font(.system(size: 11.5))
-                        .foregroundColor(DayTheme.text3)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Button {
-                        promptSave()
-                    } label: {
-                        Text("保存")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(DayTheme.blue)
-                            .padding(.vertical, 6)
-                            .padding(.leading, 6)
+        GeometryReader { outer in
+            let landscape = outer.size.width >= outer.size.height
+            VStack(spacing: 0) {
+                DayNavBar(title: existing == nil ? "手写" : "编辑手写", backTitle: "返回", onBack: onBack) {
+                    HStack(spacing: 10) {
+                        // 原底部提示挪到右上角（保存按钮左侧）
+                        Text(hintText)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(DayTheme.text3)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Button {
+                            promptSave()
+                        } label: {
+                            Text("保存")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(DayTheme.blue)
+                                .padding(.vertical, 6)
+                                .padding(.leading, 6)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                }
+                if landscape {
+                    // 横屏：设置移到左侧竖排，纸面占右侧全部空间
+                    HStack(spacing: 0) {
+                        toolbarVertical
+                            .frame(width: min(260, max(196, outer.size.width * 0.22)))
+                            .frame(maxHeight: .infinity)
+                            .background(Color.appCardSoft.opacity(0.55))
+                        Rectangle().fill(DayTheme.line).frame(width: 1)
+                        paperStage
+                    }
+                } else {
+                    // 竖屏：设置横排在最上边
+                    toolbar
+                        .padding(.horizontal, 20)
+                        .padding(.top, 4)
+                        .padding(.bottom, 8)
+                    paperStage
                 }
             }
-            toolbar
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
-                .padding(.bottom, 8)
-            // 纸面区域铺满剩余空间：纸张按实际物理尺寸显示，默认居中，可拖动查看整张纸
-            GeometryReader { geo in
-                let vw = max(160, geo.size.width)
-                let vh = max(120, geo.size.height)
-                let scale = displayScale
-                let paperW = paperOuterSize.width * scale
-                let paperH = paperOuterSize.height * scale
-                ZStack {
-                    deskColor
-                    paper(scale: scale,
-                          viewport: CGSize(width: vw, height: vh),
-                          paper: CGSize(width: paperW, height: paperH))
-                        .offset(x: panOffset.width, y: panOffset.height)
-                }
-                .frame(width: vw, height: vh)
-                .clipped()
-                .contentShape(Rectangle())
-                .gesture(panGesture(viewport: CGSize(width: vw, height: vh),
-                                    paper: CGSize(width: paperW, height: paperH)),
-                         including: tool == .pan ? .all : .none)
-                .onChange(of: geo.size) { _ in
-                    // 旋转 / 尺寸变化后回到居中
-                    panOffset = .zero
-                    dragStartOffset = .zero
-                }
-                .onChange(of: tool) { newValue in
-                    // 切换工具时若拖动中，结束时保持当前位置
-                    if newValue != .pan { dragStartOffset = panOffset }
-                }
-            }
+            .frame(width: outer.size.width, height: outer.size.height)
         }
         .ignoresSafeArea(edges: .bottom)
         .onAppear {
@@ -706,7 +702,129 @@ struct HandwritingView: View {
         }
     }
 
-    // MARK: 工具栏
+    // MARK: 纸面区域（铺满剩余空间，纸张按真实物理尺寸显示，超出时自动适配缩放，默认居中可拖动）
+
+    private var paperStage: some View {
+        GeometryReader { geo in
+            let vw = max(160, geo.size.width)
+            let vh = max(120, geo.size.height)
+            let scale = displayScale(viewport: CGSize(width: vw, height: vh))
+            let paperW = paperOuterSize.width * scale
+            let paperH = paperOuterSize.height * scale
+            ZStack {
+                deskColor
+                paper(scale: scale,
+                      viewport: CGSize(width: vw, height: vh),
+                      paper: CGSize(width: paperW, height: paperH))
+                    .offset(x: panOffset.width, y: panOffset.height)
+            }
+            .frame(width: vw, height: vh)
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(panGesture(viewport: CGSize(width: vw, height: vh),
+                                paper: CGSize(width: paperW, height: paperH)),
+                     including: tool == .pan ? .all : .none)
+            .onChange(of: geo.size) { _ in
+                // 旋转 / 尺寸变化后回到居中
+                panOffset = .zero
+                dragStartOffset = .zero
+            }
+            .onChange(of: tool) { newValue in
+                // 切换工具时若拖动中，结束时保持当前位置
+                if newValue != .pan { dragStartOffset = panOffset }
+            }
+        }
+    }
+
+    // MARK: 工具栏（横屏竖排左侧）
+
+    private var toolbarVertical: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                verticalSection("笔 / 橡皮") {
+                    HStack(spacing: 8) {
+                        toolButton("笔", active: tool == .pen) { tool = (tool == .pen ? .pan : .pen) }
+                        toolButton("橡皮", active: tool == .eraser) { tool = (tool == .eraser ? .pan : .eraser) }
+                    }
+                }
+                verticalSection("笔型") {
+                    VStack(alignment: .leading, spacing: 7) {
+                        ForEach(PenType.allCases) { type in
+                            toolButton(type.title, active: tool == .pen && penType == type) {
+                                selectPenType(type)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                verticalSection("笔粗细 \(String(format: "%.1fmm", currentPenWidthMM))") {
+                    HStack(spacing: 8) {
+                        Slider(value: penWidthBinding,
+                               in: penType.minWidthMM...penType.maxWidthMM,
+                               step: 0.1)
+                            .tint(DayTheme.purple)
+                        Text(String(format: "%.1f", currentPenWidthMM))
+                            .font(.system(size: 12, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundColor(DayTheme.text2)
+                            .frame(width: 34, alignment: .trailing)
+                    }
+                }
+                verticalSection("颜色") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 30), spacing: 8)], spacing: 8) {
+                        ForEach(Array(penColors.enumerated()), id: \.offset) { idx, c in
+                            Button {
+                                colorIndex = idx
+                                tool = .pen
+                            } label: {
+                                Circle()
+                                    .fill(Color(uiColor: c))
+                                    .frame(width: 25, height: 25)
+                                    .overlay(
+                                        Circle().stroke(tool == .pen && colorIndex == idx
+                                                        ? Color(red: 0.114, green: 0.114, blue: 0.114).opacity(0.85)
+                                                        : Color.black.opacity(0.16),
+                                                        lineWidth: 2)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                verticalSection("画布 / 格式") {
+                    VStack(alignment: .leading, spacing: 7) {
+                        toolButton("画布 \(PaperSizes.label(for: paperWidthMM, height: paperHeightMM))", active: false) {
+                            showSizeSheet = true
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        toolButton("格式 \(paperFormat.title)", active: false) {
+                            showSizeSheet = true
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                verticalSection("操作") {
+                    HStack(spacing: 8) {
+                        toolButton("撤销", active: false) { canvasRef?.undoManager?.undo() }
+                        toolButton("清空", active: false) { clearCanvas() }
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+        }
+    }
+
+    private func verticalSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(DayTheme.text3)
+            content()
+        }
+    }
+
+    // MARK: 工具栏（竖屏横排顶部）
 
     private var toolbar: some View {
         VStack(spacing: 8) {
