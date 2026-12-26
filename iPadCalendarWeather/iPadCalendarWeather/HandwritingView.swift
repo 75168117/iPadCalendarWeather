@@ -1093,16 +1093,17 @@ struct HandwritingView: View {
                       height: min(max(o.height, -maxY), maxY))
     }
 
-    /// 纸张最开始（左上角）在视口中的位移：纸张居中时向右/下移动一半差值，
-    /// 因此取负的最大位移即可把纸张左上角对齐到视口左上角
+    /// 纸张最开始（左上角）对齐视口左上角所需的位移：
+    /// ZStack 默认居中，纸比视口高/宽时需向正方向平移让顶部/左侧贴住视口；
+    /// 纸比视口矮/窄时需向负方向平移让顶部/左侧贴住视口。
     private func startOffset(viewport: CGSize) -> CGSize {
         // 按默认适配缩放（zoom = 1）计算，不受当前捏合倍数影响
         let pad = min(viewport.width, viewport.height) * 0.01
         let scale = max(80, viewport.width - pad) / paperOuterSize.width
         let pw = paperOuterSize.width * scale
         let ph = paperOuterSize.height * scale
-        return CGSize(width: -abs(pw - viewport.width) / 2,
-                      height: -abs(ph - viewport.height) / 2)
+        return CGSize(width: (pw - viewport.width) / 2,
+                      height: (ph - viewport.height) / 2)
     }
 
     private func resetToStart(viewport: CGSize) {
