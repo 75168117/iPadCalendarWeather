@@ -784,12 +784,17 @@ struct HandwritingView: View {
                                 paper: CGSize(width: paperW, height: paperH)),
                      including: tool == .pan ? .all : .none)
             .simultaneousGesture(magnifyGesture)
-            .onChange(of: geo.size) { _ in
-                // 旋转 / 尺寸变化后回到居中并恢复默认适配缩放
-                panOffset = .zero
-                dragStartOffset = .zero
-                zoomScale = 1
-                zoomStart = 1
+            .onAppear {
+                // 打开手写文件时，无论横屏还是竖屏都从纸张最开始（左上角）显示
+                resetToStart(viewport: CGSize(width: vw, height: vh))
+            }
+            .onChange(of: geo.size) { newSize in
+                // 旋转 / 尺寸变化后回到纸张最开始（左上角）并恢复默认适配缩放
+                resetToStart(viewport: CGSize(width: max(160, newSize.width), height: max(120, newSize.height)))
+            }
+            .onChange(of: paperOuterSize) { _ in
+                // 切换纸张尺寸 / 加载已有手写文件后同样回到最开始
+                resetToStart(viewport: CGSize(width: vw, height: vh))
             }
             .onChange(of: tool) { newValue in
                 // 切换工具时若拖动中，结束时保持当前位置
@@ -1088,6 +1093,26 @@ struct HandwritingView: View {
                       height: min(max(o.height, -maxY), maxY))
     }
 
+    /// 纸张最开始（左上角）在视口中的位移：纸张居中时向右/下移动一半差值，
+    /// 因此取负的最大位移即可把纸张左上角对齐到视口左上角
+    private func startOffset(viewport: CGSize) -> CGSize {
+        // 按默认适配缩放（zoom = 1）计算，不受当前捏合倍数影响
+        let pad = min(viewport.width, viewport.height) * 0.01
+        let scale = max(80, viewport.width - pad) / paperOuterSize.width
+        let pw = paperOuterSize.width * scale
+        let ph = paperOuterSize.height * scale
+        return CGSize(width: -abs(pw - viewport.width) / 2,
+                      height: -abs(ph - viewport.height) / 2)
+    }
+
+    private func resetToStart(viewport: CGSize) {
+        dragStartOffset = .zero
+        zoomScale = 1
+        zoomStart = 1
+        panOffset = startOffset(viewport: viewport)
+        dragStartOffset = panOffset
+    }
+
     // MARK: 画布尺寸
 
     private func applyPaperSize(_ widthMM: CGFloat, _ heightMM: CGFloat) {
@@ -1107,10 +1132,7 @@ struct HandwritingView: View {
         }
         paperWidthMM = w
         paperHeightMM = h
-        panOffset = .zero
-        dragStartOffset = .zero
-        zoomScale = 1
-        zoomStart = 1
+        // 位移与缩放由 paperStage 的 onChange(of: paperOuterSize) 复位到纸张最开始
     }
 
     // MARK: 读写
