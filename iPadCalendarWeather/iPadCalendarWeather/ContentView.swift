@@ -126,9 +126,6 @@ struct ContentView: View {
     @State private var multiEditingMark: DayMark?
     /// 滚动定位的令牌：后发起的滚动会作废旧的重试/收尾定时器
     @State private var scrollToken = 0
-    /// 左栏「年 / 月」快捷跳转的目标
-    @State private var jumpYear = Calendar.current.component(.year, from: Date())
-    @State private var showYearPicker = false
     @State private var markEditorContext: MarkEditorContext?
     @State private var showMarkList = false
     @State private var citySearch = ""
@@ -294,9 +291,6 @@ struct ContentView: View {
         }
         .onChange(of: calendarReady) { _ in tryDismissSplash() }
         .onChange(of: weatherSettled) { _ in tryDismissSplash() }
-        .onChange(of: visibleMonthID) { newID in
-            jumpYear = newID / 12
-        }
         .onChange(of: dayDetail?.id) { newValue in
             // 从全屏「当天内容」页返回时（尤其是隔天返回），底层日历可能被系统重排或滚回顶部（1950 年 1 月），
             // 等 cover 收起动画结束后重新锚定到离开前停留的月份
@@ -371,7 +365,6 @@ struct ContentView: View {
                     ClockView(u: u)
                     Rectangle().fill(Color.appLine).frame(height: 1)
                     weatherArea(u: u)
-                    yearMonthJumpBar(u: u)
                     Spacer(minLength: 0)
                     leftHintCard(u: u)
                 }
@@ -380,109 +373,60 @@ struct ContentView: View {
         }
     }
 
-    /// 左栏「年 / 月」快捷跳转：选年、选月后右栏日历直接滚到该年该月
-    private func yearMonthJumpBar(u: CGFloat) -> some View {
-        VStack(spacing: u * 0.006) {
-            HStack(spacing: u * 0.006) {
-                Text("跳转")
-                    .font(.system(size: u * 0.0115, weight: .bold))
-                    .foregroundColor(.appMuted2)
-                Spacer(minLength: 0)
-                Button { jumpYear -= 1 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: u * 0.013, weight: .semibold))
-                        .foregroundColor(.appMuted2)
-                        .frame(width: u * 0.028, height: u * 0.028)
+    /// 星期栏上方的「年 / 月」下拉选择：选年、选月后右栏日历直接滚到该年该月
+    private func yearMonthDropdownBar(u: CGFloat) -> some View {
+        let curYear = visibleMonthID / 12
+        let curMonth = visibleMonthID % 12 + 1
+        return HStack(spacing: u * 0.010) {
+            Menu {
+                ForEach(1950...2050, id: \.self) { y in
+                    Button {
+                        jumpToYearMonth(y, curMonth)
+                    } label: {
+                        if y == curYear {
+                            Label("\(y)年", systemImage: "checkmark")
+                        } else {
+                            Text("\(y)年")
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
-                Button { showYearPicker = true } label: {
-                    Text("\(jumpYear)年")
-                        .font(.system(size: u * 0.0145, weight: .bold))
-                        .foregroundColor(.appInk)
-                }
-                .buttonStyle(.plain)
-                Button { jumpYear += 1 } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: u * 0.013, weight: .semibold))
-                        .foregroundColor(.appMuted2)
-                        .frame(width: u * 0.028, height: u * 0.028)
-                }
-                .buttonStyle(.plain)
+            } label: {
+                dropdownLabel("\(curYear)年", u: u)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: u * 0.004), count: 6),
-                      spacing: u * 0.004) {
+            Menu {
                 ForEach(1...12, id: \.self) { m in
                     Button {
-                        jumpToYearMonth(jumpYear, m)
+                        jumpToYearMonth(curYear, m)
                     } label: {
-                        Text("\(m)月")
-                            .font(.system(size: u * 0.0115, weight: jumpYear == visibleMonthID / 12 && m == visibleMonthID % 12 + 1 ? .bold : .medium))
-                            .foregroundColor(jumpYear == visibleMonthID / 12 && m == visibleMonthID % 12 + 1 ? .white : .appInk)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: u * 0.026)
-                            .background(
-                                (jumpYear == visibleMonthID / 12 && m == visibleMonthID % 12 + 1)
-                                    ? Color.appRed : Color.white,
-                                in: RoundedRectangle(cornerRadius: u * 0.005)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: u * 0.005)
-                                    .stroke(Color.appLine, lineWidth: 1)
-                            )
+                        if m == curMonth {
+                            Label("\(m)月", systemImage: "checkmark")
+                        } else {
+                            Text("\(m)月")
+                        }
                     }
-                    .buttonStyle(.plain)
                 }
+            } label: {
+                dropdownLabel("\(curMonth)月", u: u)
             }
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, u * 0.009)
-        .padding(.vertical, u * 0.008)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.010))
-        .overlay(RoundedRectangle(cornerRadius: u * 0.010).stroke(Color.appLine, lineWidth: 1))
-        .padding(.horizontal, u * 0.026)
-        .padding(.bottom, u * 0.008)
-        .sheet(isPresented: $showYearPicker) {
-            yearPickerSheet
-        }
+        .padding(.bottom, u * 0.010)
     }
 
-    private var yearPickerSheet: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("选择年份")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.appInk)
-                Spacer()
-                Button("完成") { showYearPicker = false }
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.appBlue)
-            }
-            .padding(.horizontal, 22)
-            .frame(height: 54)
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
-                    ForEach(1950...2050, id: \.self) { y in
-                        Button {
-                            jumpYear = y
-                            showYearPicker = false
-                        } label: {
-                            Text("\(y)")
-                                .font(.system(size: 15, weight: y == jumpYear ? .bold : .medium))
-                                .foregroundColor(y == jumpYear ? .white : .appInk)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 40)
-                                .background(y == jumpYear ? Color.appRed : Color.white,
-                                            in: RoundedRectangle(cornerRadius: 9))
-                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.appLine, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-            }
+    private func dropdownLabel(_ text: String, u: CGFloat) -> some View {
+        HStack(spacing: u * 0.006) {
+            Text(text)
+                .font(.system(size: u * 0.017, weight: .bold))
+                .foregroundColor(.appInk)
+            Image(systemName: "chevron.down")
+                .font(.system(size: u * 0.010, weight: .bold))
+                .foregroundColor(.appMuted)
         }
-        .background(Color.appCard.ignoresSafeArea())
-        .preferredColorScheme(.light)
+        .padding(.horizontal, u * 0.010)
+        .frame(height: u * 0.040)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.009))
+        .overlay(RoundedRectangle(cornerRadius: u * 0.009).stroke(Color.appLine, lineWidth: 1))
+        .contentShape(Rectangle())
     }
 
     private func jumpToYearMonth(_ year: Int, _ month: Int) {
@@ -499,48 +443,48 @@ struct ContentView: View {
             ("pencil", "手写画布", "sec-note"),
             ("doc.text.fill", "微信文件", "sec-files")
         ]
-        return VStack(alignment: .leading, spacing: u * 0.006) {
-            HStack(spacing: u * 0.005) {
+        return VStack(alignment: .leading, spacing: u * 0.008) {
+            HStack(spacing: u * 0.006) {
                 Text("快捷入口")
-                    .font(.system(size: u * 0.010, weight: .bold))
+                    .font(.system(size: u * 0.011, weight: .bold))
                     .foregroundColor(.white)
-                    .padding(.horizontal, u * 0.005)
-                    .padding(.vertical, u * 0.002)
+                    .padding(.horizontal, u * 0.006)
+                    .padding(.vertical, u * 0.003)
                     .background(Color.appBlue, in: RoundedRectangle(cornerRadius: u * 0.004))
                 Text("当天功能，点此直接进入")
-                    .font(.system(size: u * 0.012, weight: .bold))
+                    .font(.system(size: u * 0.0135, weight: .bold))
                     .foregroundColor(.appInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
             Text("点下方任一项打开当天内容；也可长按日历日期进入。")
-                .font(.system(size: u * 0.011))
+                .font(.system(size: u * 0.0115))
                 .foregroundColor(.appMuted2)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: u * 0.005) {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: u * 0.008) {
                 ForEach(items, id: \.2) { icon, title, section in
                     Button {
                         openDayDetail(section: section)
                     } label: {
-                        HStack(spacing: u * 0.004) {
+                        HStack(spacing: u * 0.006) {
                             Image(systemName: icon)
-                                .font(.system(size: u * 0.012, weight: .semibold))
+                                .font(.system(size: u * 0.016, weight: .semibold))
                                 .foregroundColor(.appBlue)
                             Text(title)
-                                .font(.system(size: u * 0.0115, weight: .semibold))
+                                .font(.system(size: u * 0.0145, weight: .semibold))
                                 .foregroundColor(.appInk)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.75)
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right")
-                                .font(.system(size: u * 0.009, weight: .bold))
+                                .font(.system(size: u * 0.011, weight: .bold))
                                 .foregroundColor(.appBlue)
                         }
-                        .padding(.horizontal, u * 0.007)
-                        .frame(height: u * 0.030)
-                        .background(Color.appCardSoft, in: RoundedRectangle(cornerRadius: u * 0.006))
-                        .overlay(RoundedRectangle(cornerRadius: u * 0.006).stroke(Color.appLine, lineWidth: 1))
+                        .padding(.horizontal, u * 0.009)
+                        .frame(height: u * 0.048)
+                        .background(Color.appCardSoft, in: RoundedRectangle(cornerRadius: u * 0.008))
+                        .overlay(RoundedRectangle(cornerRadius: u * 0.008).stroke(Color.appLine, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }
@@ -549,17 +493,17 @@ struct ContentView: View {
                 openDayDetail(section: nil)
             } label: {
                 Text("打开当天内容 ›")
-                    .font(.system(size: u * 0.012, weight: .bold))
+                    .font(.system(size: u * 0.0145, weight: .bold))
                     .foregroundColor(.appBlue)
                     .frame(maxWidth: .infinity)
-                    .frame(height: u * 0.030)
-                    .background(Color.appBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: u * 0.006))
-                    .overlay(RoundedRectangle(cornerRadius: u * 0.006).stroke(Color.appBlue.opacity(0.45), lineWidth: 1))
+                    .frame(height: u * 0.046)
+                    .background(Color.appBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: u * 0.008))
+                    .overlay(RoundedRectangle(cornerRadius: u * 0.008).stroke(Color.appBlue.opacity(0.45), lineWidth: 1))
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, u * 0.010)
-        .padding(.vertical, u * 0.009)
+        .padding(.horizontal, u * 0.012)
+        .padding(.vertical, u * 0.012)
         .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.012))
         .overlay(RoundedRectangle(cornerRadius: u * 0.012).stroke(Color.appBlue.opacity(0.28), lineWidth: 1))
         .shadow(color: Color.appBlue.opacity(0.06), radius: 5, y: 2)
@@ -679,23 +623,14 @@ struct ContentView: View {
     private func rightPane(u: CGFloat) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .center) {
-                HStack(spacing: u * 0.008) {
-                    if multiSelectMode {
-                        Text(multiHeaderText)
-                            .font(.system(size: u * 0.019, weight: .bold))
-                            .foregroundColor(multiGroupColor)
-                        Text(multiSelectionSummary)
-                            .font(.system(size: u * 0.0155))
-                            .foregroundColor(.appMuted)
-                    } else {
-                        // 星期条上只显示星期，日期与农历已在左上角时钟下加粗显示，避免重复
-                        Text("星期\(selectedInfo?.weekdayCN ?? "")")
-                            .font(.system(size: u * 0.019, weight: .medium))
-                            .foregroundColor(.appRed)
-                    }
+                if multiSelectMode {
+                    Text(multiHeaderText)
+                        .font(.system(size: u * 0.019, weight: .bold))
+                        .foregroundColor(multiGroupColor)
+                    Text(multiSelectionSummary)
+                        .font(.system(size: u * 0.0155))
+                        .foregroundColor(.appMuted)
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
                 Spacer(minLength: u * 0.008)
                 HStack(spacing: u * 0.012) {
                     navButton("今", u: u, action: jumpToday)
@@ -715,8 +650,9 @@ struct ContentView: View {
                     }
                 }
             }
-            .padding(.bottom, u * 0.014)
+            .padding(.bottom, u * 0.012)
 
+            yearMonthDropdownBar(u: u)
             weekBar(u: u)
             if multiSelectMode {
                 multiSelectBar(u: u)
