@@ -10,17 +10,9 @@ enum CanvasTool: Equatable {
     case pan          // 拖动画纸（此时不书写）
 }
 
-// MARK: - 长按进入拖动的识别器（按住不动 0.35 秒后进入拖动，不用切换工具）
+// MARK: - 手指拖拽纸张的识别器（只接收手指触摸，Apple Pencil 交给 PencilKit 书写/擦除）
 
-final class HoldPanGestureRecognizer: UILongPressGestureRecognizer {
-    /// 手指刚落下、画布还没开始落笔前回调，用于保存原始 drawing
-    var onTouchDown: (() -> Void)?
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        onTouchDown?()
-        super.touchesBegan(touches, with: event)
-    }
-}
+final class FingerPanGestureRecognizer: UIPanGestureRecognizer {}
 
 // MARK: - 笔的类型（圆珠笔 / 钢笔 / 铅笔 / 毛笔），每种有默认粗细，可各自调节
 
@@ -133,18 +125,16 @@ struct HandwritingCanvas: UIViewRepresentable {
             view.bottomAnchor.constraint(equalTo: container.bottomAnchor)
         ])
 
-        // 长按手势挂在容器上：进入拖动时可以把画布交互关掉而不影响手势本身持续跟踪
-        let hold = HoldPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleHoldPan(_:)))
-        hold.minimumPressDuration = 0.35
-        hold.allowableMovement = 12
-        hold.cancelsTouchesInView = true
-        hold.delegate = context.coordinator
-        hold.isEnabled = (tool != .pan)
-        hold.onTouchDown = { [weak coordinator = context.coordinator] in
-            coordinator?.snapshotForHold()
-        }
-        container.addGestureRecognizer(hold)
-        context.coordinator.holdRecognizer = hold
+        // 手指拖拽手势挂在容器上：只识别手指（.finger），Apple Pencil 交给画布书写/擦除
+        let fingerPan = FingerPanGestureRecognizer(target: context.coordinator,
+                                                   action: #selector(Coordinator.handleFingerPan(_:)))
+        fingerPan.minimumNumberOfTouches = 1
+        fingerPan.maximumNumberOfTouches = 1
+        fingerPan.cancelsTouchesInView = false
+        fingerPan.delegate = context.coordinator
+        fingerPan.isEnabled = (tool != .pan)
+        container.addGestureRecognizer(fingerPan)
+        context.coordinator.fingerPanRecognizer = fingerPan
 
         let ready = onReady
         DispatchQueue.main.async {
@@ -169,9 +159,10 @@ struct HandwritingCanvas: UIViewRepresentable {
             // 拖动模式 / 长按进入拖动时关闭画布交互，让手势作用在外层纸张上
             view.isUserInteractionEnabled = isDrawingEnabled
         }
-        let shouldEnableHold = (tool != .pan)
-        if let hold = context.coordinator.holdRecognizer, hold.isEnabled != shouldEnableHold {
-            hold.isEnabled = shouldEnableHold
+        let shouldEnableFingerPan = (tool != .pan)
+        if let fingerPan = context.coordinator.fingerPanRecognizer,
+           fingerPan.isEnabled != shouldEnableFingerPan {
+            fingerPan.isEnabled = shouldEnableFingerPan
         }
     }
 
@@ -201,42 +192,33 @@ struct HandwritingCanvas: UIViewRepresentable {
         var isApplyingDrawing = false
         var appliedSignature = ""
         weak var canvasView: PKCanvasView?
-        weak var holdRecognizer: HoldPanGestureRecognizer?
-        /// 手指落下时的原始 drawing（长按进入拖动后恢复，避免误画一个点）
-        private var holdSnapshot: PKDrawing?
-        private var holdStartWindowPoint: CGPoint = .zero
+        weak var fingerPanRecognizer: FingerPanGestureRecognizer?
+        private var panStartWindowPoint: CGPoint = .zero
 
         init(_ parent: HandwritingCanvas) {
             self.parent = parent
         }
 
-        func snapshotForHold() {
-            holdSnapshot = canvasView?.drawing
+        /// 只让手指（.finger）拖动画纸；Apple Pencil 的触摸交给 PKCanvasView 书写/擦除
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldReceive touch: UITouch) -> Bool {
+            if gestureRecognizer is FingerPanGestureRecognizer {
+                return touch.type == .finger
+            }
+            return true
         }
 
-        @objc func handleHoldPan(_ gr: HoldPanGestureRecognizer) {
-            guard let canvas = canvasView else { return }
+        @objc func handleFingerPan(_ gr: FingerPanGestureRecognizer) {
             switch gr.state {
             case .began:
-                // 丢弃长按期间画布可能落下的笔迹，恢复到按下前
-                if let snap = holdSnapshot {
-                    isApplyingDrawing = true
-                    canvas.drawing = snap
-                    isApplyingDrawing = false
-                    if parent.drawing != snap {
-                        parent.drawing = snap
-                    }
-                }
-                canvas.isUserInteractionEnabled = false
-                holdStartWindowPoint = gr.location(in: nil)
+                panStartWindowPoint = gr.location(in: nil)
                 parent.onHoldPanBegan()
             case .changed:
                 // 用窗口坐标算位移（屏幕点），不受画布缩放影响
                 let p = gr.location(in: nil)
-                parent.onHoldPanChanged(CGSize(width: p.x - holdStartWindowPoint.x,
-                                               height: p.y - holdStartWindowPoint.y))
+                parent.onHoldPanChanged(CGSize(width: p.x - panStartWindowPoint.x,
+                                               height: p.y - panStartWindowPoint.y))
             case .ended, .cancelled, .failed:
-                holdSnapshot = nil
                 parent.onHoldPanEnded()
             default:
                 break
@@ -602,9 +584,9 @@ struct HandwritingView: View {
 
     private var hintText: String {
         if tool == .pan {
-            return "仅手写笔书写 · 双指缩放 · 按住拖动移动纸张"
+            return "手写笔书写 · 手指拖动纸张 · 双指缩放"
         }
-        return "仅手写笔书写 · 双指缩放 · 长按不动拖动页面"
+        return "手写笔书写/擦除 · 手指拖动纸张 · 双指缩放"
     }
     /// 纸面宽度铺满工具栏之外的全部可用宽度，高度按纸张比例自动伸缩（横竖屏切换时宽高随之变化），
     /// 再叠加手指捏合的缩放倍数
