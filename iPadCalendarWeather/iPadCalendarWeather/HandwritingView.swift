@@ -114,7 +114,8 @@ struct HandwritingCanvas: UIViewRepresentable {
 
         let view = PKCanvasView()
         view.drawing = drawing
-        view.drawingPolicy = .anyInput
+        // 仅接受 Apple Pencil 轨迹，手掌/手指接触屏幕不产生笔迹（系统级掌拒）
+        view.drawingPolicy = .pencilOnly
         view.backgroundColor = .white
         view.isOpaque = true
         view.delegate = context.coordinator
@@ -601,9 +602,9 @@ struct HandwritingView: View {
 
     private var hintText: String {
         if tool == .pan {
-            return "双指可缩放 · 按住拖动可移动纸张 · 点「笔」开始书写"
+            return "仅手写笔书写 · 双指缩放 · 按住拖动移动纸张"
         }
-        return "双指可缩放 · 长按画布不动可拖动页面 · 再点一次「笔」/「橡皮」回到拖动"
+        return "仅手写笔书写 · 双指缩放 · 长按不动拖动页面"
     }
     /// 纸面宽度铺满工具栏之外的全部可用宽度，高度按纸张比例自动伸缩（横竖屏切换时宽高随之变化），
     /// 再叠加手指捏合的缩放倍数
