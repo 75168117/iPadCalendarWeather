@@ -14,10 +14,13 @@ enum DayPage: Equatable {
 struct DayDetailTarget: Identifiable {
     let id = UUID()
     let date: Date
+    /// 从主界面左下角提示卡打开「当天内容」后要定位到的分区（nil 表示顶部）
+    var focusSection: String? = nil
 }
 
 struct DayDetailView: View {
     let date: Date
+    var focusSection: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var page: DayPage = .list
     @State private var toastText: String?
@@ -34,6 +37,7 @@ struct DayDetailView: View {
                 switch page {
                 case .list:
                     DayListView(date: date,
+                                focusSection: focusSection,
                                 onOpen: { p in go(p) },
                                 onPreview: { f in previewFile = f },
                                 onDone: { dismiss() })
@@ -122,6 +126,7 @@ struct DayDetailView: View {
 
 struct DayListView: View {
     let date: Date
+    var focusSection: String? = nil
     let onOpen: (DayPage) -> Void
     let onPreview: (DayFile) -> Void
     let onDone: () -> Void
@@ -164,18 +169,28 @@ struct DayListView: View {
                         mainColumn
                     }
                 } else {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            compactHeader
-                            alarmSection
-                            recordingSection
-                            noteSection
-                            fileSection
-                            Color.clear.frame(height: 16)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                compactHeader
+                                alarmSection.id("sec-alarm")
+                                recordingSection.id("sec-rec")
+                                noteSection.id("sec-note")
+                                fileSection.id("sec-files")
+                                Color.clear.frame(height: 16)
+                            }
+                            .padding(.horizontal, 20)
                         }
-                        .padding(.horizontal, 20)
+                        .scrollIndicators(.hidden)
+                        .onAppear { scrollProxy = proxy }
                     }
-                    .scrollIndicators(.hidden)
+                }
+            }
+        }
+        .onAppear {
+            if let focusSection {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    scrollTo(focusSection)
                 }
             }
         }

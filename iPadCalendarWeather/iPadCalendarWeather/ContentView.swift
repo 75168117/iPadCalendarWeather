@@ -56,8 +56,8 @@ private struct ClockView: View {
             }
             Spacer(minLength: 0)
             Text(clockSub)
-                .font(.system(size: u * 0.014))
-                .foregroundColor(.appMuted)
+                .font(.system(size: u * 0.0145, weight: .bold))
+                .foregroundColor(.appInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -126,6 +126,9 @@ struct ContentView: View {
     @State private var multiEditingMark: DayMark?
     /// 滚动定位的令牌：后发起的滚动会作废旧的重试/收尾定时器
     @State private var scrollToken = 0
+    /// 左栏「年 / 月」快捷跳转的目标
+    @State private var jumpYear = Calendar.current.component(.year, from: Date())
+    @State private var showYearPicker = false
     @State private var markEditorContext: MarkEditorContext?
     @State private var showMarkList = false
     @State private var citySearch = ""
@@ -267,7 +270,7 @@ struct ContentView: View {
             Text("给这组日期起个名字，会直接显示在日历格子的横条上；留空则显示「未命名」。")
         }
         .fullScreenCover(item: $dayDetail) { target in
-            DayDetailView(date: target.date)
+            DayDetailView(date: target.date, focusSection: target.focusSection)
         }
         // 从微信「用其他应用打开」/ 分享到日历助手时，系统把文件 URL 传进来，直接保存到当天
         .onOpenURL { url in
@@ -291,6 +294,9 @@ struct ContentView: View {
         }
         .onChange(of: calendarReady) { _ in tryDismissSplash() }
         .onChange(of: weatherSettled) { _ in tryDismissSplash() }
+        .onChange(of: visibleMonthID) { newID in
+            jumpYear = newID / 12
+        }
         .onChange(of: dayDetail?.id) { newValue in
             // 从全屏「当天内容」页返回时（尤其是隔天返回），底层日历可能被系统重排或滚回顶部（1950 年 1 月），
             // 等 cover 收起动画结束后重新锚定到离开前停留的月份
@@ -359,11 +365,210 @@ struct ContentView: View {
     // MARK: - 左栏：时钟 + 天气
 
     private func leftPane(u: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            ClockView(u: u)
-            Rectangle().fill(Color.appLine).frame(height: 1)
-            weatherArea(u: u)
+        GeometryReader { geo in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 0) {
+                    ClockView(u: u)
+                    Rectangle().fill(Color.appLine).frame(height: 1)
+                    weatherArea(u: u)
+                    yearMonthJumpBar(u: u)
+                    Spacer(minLength: 0)
+                    leftHintCard(u: u)
+                }
+                .frame(minHeight: geo.size.height)
+            }
         }
+    }
+
+    /// 左栏「年 / 月」快捷跳转：选年、选月后右栏日历直接滚到该年该月
+    private func yearMonthJumpBar(u: CGFloat) -> some View {
+        VStack(spacing: u * 0.006) {
+            HStack(spacing: u * 0.006) {
+                Text("跳转")
+                    .font(.system(size: u * 0.0115, weight: .bold))
+                    .foregroundColor(.appMuted2)
+                Spacer(minLength: 0)
+                Button { jumpYear -= 1 } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: u * 0.013, weight: .semibold))
+                        .foregroundColor(.appMuted2)
+                        .frame(width: u * 0.028, height: u * 0.028)
+                }
+                .buttonStyle(.plain)
+                Button { showYearPicker = true } label: {
+                    Text("\(jumpYear)年")
+                        .font(.system(size: u * 0.0145, weight: .bold))
+                        .foregroundColor(.appInk)
+                }
+                .buttonStyle(.plain)
+                Button { jumpYear += 1 } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: u * 0.013, weight: .semibold))
+                        .foregroundColor(.appMuted2)
+                        .frame(width: u * 0.028, height: u * 0.028)
+                }
+                .buttonStyle(.plain)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: u * 0.004), count: 6),
+                      spacing: u * 0.004) {
+                ForEach(1...12, id: \.self) { m in
+                    Button {
+                        jumpToYearMonth(jumpYear, m)
+                    } label: {
+                        Text("\(m)月")
+                            .font(.system(size: u * 0.0115, weight: jumpYear == visibleMonthID / 12 && m == visibleMonthID % 12 + 1 ? .bold : .medium))
+                            .foregroundColor(jumpYear == visibleMonthID / 12 && m == visibleMonthID % 12 + 1 ? .white : .appInk)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: u * 0.026)
+                            .background(
+                                (jumpYear == visibleMonthID / 12 && m == visibleMonthID % 12 + 1)
+                                    ? Color.appRed : Color.white,
+                                in: RoundedRectangle(cornerRadius: u * 0.005)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: u * 0.005)
+                                    .stroke(Color.appLine, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, u * 0.009)
+        .padding(.vertical, u * 0.008)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.010))
+        .overlay(RoundedRectangle(cornerRadius: u * 0.010).stroke(Color.appLine, lineWidth: 1))
+        .padding(.horizontal, u * 0.026)
+        .padding(.bottom, u * 0.008)
+        .sheet(isPresented: $showYearPicker) {
+            yearPickerSheet
+        }
+    }
+
+    private var yearPickerSheet: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("选择年份")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(.appInk)
+                Spacer()
+                Button("完成") { showYearPicker = false }
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.appBlue)
+            }
+            .padding(.horizontal, 22)
+            .frame(height: 54)
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
+                    ForEach(1950...2050, id: \.self) { y in
+                        Button {
+                            jumpYear = y
+                            showYearPicker = false
+                        } label: {
+                            Text("\(y)")
+                                .font(.system(size: 15, weight: y == jumpYear ? .bold : .medium))
+                                .foregroundColor(y == jumpYear ? .white : .appInk)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 40)
+                                .background(y == jumpYear ? Color.appRed : Color.white,
+                                            in: RoundedRectangle(cornerRadius: 9))
+                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.appLine, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+        }
+        .background(Color.appCard.ignoresSafeArea())
+        .preferredColorScheme(.light)
+    }
+
+    private func jumpToYearMonth(_ year: Int, _ month: Int) {
+        let mid = min(max(year * 12 + (month - 1), Self.minMonthID), Self.maxMonthID)
+        selectedDate = Self.date(fromMonthID: mid)
+        scrollToMonth(mid)
+    }
+
+    /// 左下角可点击的功能提示卡：点任一项直接打开当前选中日期的「当天内容」并定位到对应分区
+    private func leftHintCard(u: CGFloat) -> some View {
+        let items: [(String, String, String)] = [
+            ("bell.fill", "设置闹钟", "sec-alarm"),
+            ("mic.fill", "录音回放", "sec-rec"),
+            ("pencil", "手写画布", "sec-note"),
+            ("doc.text.fill", "微信文件", "sec-files")
+        ]
+        return VStack(alignment: .leading, spacing: u * 0.006) {
+            HStack(spacing: u * 0.005) {
+                Text("快捷入口")
+                    .font(.system(size: u * 0.010, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, u * 0.005)
+                    .padding(.vertical, u * 0.002)
+                    .background(Color.appBlue, in: RoundedRectangle(cornerRadius: u * 0.004))
+                Text("当天功能，点此直接进入")
+                    .font(.system(size: u * 0.012, weight: .bold))
+                    .foregroundColor(.appInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Text("点下方任一项打开当天内容；也可长按日历日期进入。")
+                .font(.system(size: u * 0.011))
+                .foregroundColor(.appMuted2)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: u * 0.005) {
+                ForEach(items, id: \.2) { icon, title, section in
+                    Button {
+                        openDayDetail(section: section)
+                    } label: {
+                        HStack(spacing: u * 0.004) {
+                            Image(systemName: icon)
+                                .font(.system(size: u * 0.012, weight: .semibold))
+                                .foregroundColor(.appBlue)
+                            Text(title)
+                                .font(.system(size: u * 0.0115, weight: .semibold))
+                                .foregroundColor(.appInk)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: u * 0.009, weight: .bold))
+                                .foregroundColor(.appBlue)
+                        }
+                        .padding(.horizontal, u * 0.007)
+                        .frame(height: u * 0.030)
+                        .background(Color.appCardSoft, in: RoundedRectangle(cornerRadius: u * 0.006))
+                        .overlay(RoundedRectangle(cornerRadius: u * 0.006).stroke(Color.appLine, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Button {
+                openDayDetail(section: nil)
+            } label: {
+                Text("打开当天内容 ›")
+                    .font(.system(size: u * 0.012, weight: .bold))
+                    .foregroundColor(.appBlue)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: u * 0.030)
+                    .background(Color.appBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: u * 0.006))
+                    .overlay(RoundedRectangle(cornerRadius: u * 0.006).stroke(Color.appBlue.opacity(0.45), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, u * 0.010)
+        .padding(.vertical, u * 0.009)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.012))
+        .overlay(RoundedRectangle(cornerRadius: u * 0.012).stroke(Color.appBlue.opacity(0.28), lineWidth: 1))
+        .shadow(color: Color.appBlue.opacity(0.06), radius: 5, y: 2)
+        .padding(.horizontal, u * 0.026)
+        .padding(.bottom, u * 0.010)
+    }
+
+    private func openDayDetail(section: String?) {
+        dayDetail = DayDetailTarget(date: selectedDate, focusSection: section)
     }
 
     private func weatherArea(u: CGFloat) -> some View {
@@ -429,35 +634,34 @@ struct ContentView: View {
             }
             .padding(.bottom, u * 0.006)
 
-            // 今天 / 明天 / 后天（竖排，图标放大）
+            // 今天 / 明天 / 后天（紧凑三行，高度变小，为下方快捷入口腾出空间）
             VStack(spacing: 0) {
                 ForEach(store.weather.days.indices, id: \.self) { idx in
                     let day = store.weather.days[idx]
-                    HStack(spacing: u * 0.014) {
+                    HStack(spacing: u * 0.010) {
                         Text(day.name)
-                            .font(.system(size: u * 0.016))
+                            .font(.system(size: u * 0.014))
                             .foregroundColor(.appMuted)
-                            .frame(width: u * 0.054, alignment: .leading)
+                            .frame(width: u * 0.046, alignment: .leading)
                         WeatherGlyph(kind: day.icon)
-                            .frame(width: u * 0.082, height: u * 0.082)
+                            .frame(width: u * 0.040, height: u * 0.040)
                         Text("\(day.low)°/\(day.high)°")
-                            .font(.system(size: u * 0.016))
+                            .font(.system(size: u * 0.014))
                             .foregroundColor(.appMuted2)
                             .lineLimit(1)
                         Spacer(minLength: 0)
                         Text(day.text)
-                            .font(.system(size: u * 0.014))
+                            .font(.system(size: u * 0.0125))
                             .foregroundColor(.appMuted)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                     }
-                    .frame(maxHeight: .infinity)
+                    .frame(height: u * 0.046)
                     if idx < store.weather.days.count - 1 {
                         Rectangle().fill(Color.appLine).frame(height: 1)
                     }
                 }
             }
-            .frame(minHeight: 0, maxHeight: .infinity)
             .overlay(
                 VStack(spacing: 0) {
                     Rectangle().fill(Color.appLine).frame(height: 1)
@@ -467,7 +671,7 @@ struct ContentView: View {
             )
         }
         .padding(.horizontal, u * 0.026)
-        .padding(.bottom, u * 0.008)
+        .padding(.bottom, u * 0.006)
     }
 
     // MARK: - 右栏：万年历
@@ -484,12 +688,10 @@ struct ContentView: View {
                             .font(.system(size: u * 0.0155))
                             .foregroundColor(.appMuted)
                     } else {
-                        Text(headerDate)
+                        // 星期条上只显示星期，日期与农历已在左上角时钟下加粗显示，避免重复
+                        Text("星期\(selectedInfo?.weekdayCN ?? "")")
                             .font(.system(size: u * 0.019, weight: .medium))
                             .foregroundColor(.appRed)
-                        Text(headerMeta)
-                            .font(.system(size: u * 0.0155))
-                            .foregroundColor(.appMuted)
                     }
                 }
                 .lineLimit(1)
@@ -1287,19 +1489,6 @@ struct ContentView: View {
         let keys = multiSelectedKeys.sorted()
         guard !keys.isEmpty else { return }
         markEditorContext = MarkEditorContext(dateKeys: keys, existing: nil, fromMultiSelect: true)
-    }
-
-    private var headerDate: String {
-        let c = Calendar.current
-        return String(format: "%d年%02d月%02d日",
-                      c.component(.year, from: selectedDate),
-                      c.component(.month, from: selectedDate),
-                      c.component(.day, from: selectedDate))
-    }
-
-    private var headerMeta: String {
-        guard let i = selectedInfo else { return "" }
-        return "星期\(i.weekdayCN)  \(i.gzYear)【\(i.zodiac)年】  \(i.monthName)\(i.dayName)  \(i.gzMonth)\(i.gzDay)"
     }
 
     private static func monthStart(of date: Date) -> Date {
