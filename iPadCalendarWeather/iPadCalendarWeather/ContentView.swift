@@ -119,9 +119,11 @@ struct ContentView: View {
     /// 多选这组的颜色（默认蓝，对应 DayMarkPalette 下标 3）和别名（实时显示在日历格子里）
     @State private var multiColorIndex = 3
     @State private var multiAlias = ""
+    /// 别名输入弹窗（避免点日期/组条时自动弹出占满下半屏的系统全键盘）
+    @State private var showAliasPrompt = false
+    @State private var aliasDraft = ""
     /// 正在多选模式里编辑的已有标记（nil 表示新建）
     @State private var multiEditingMark: DayMark?
-    @FocusState private var multiAliasFocused: Bool
     /// 滚动定位的令牌：后发起的滚动会作废旧的重试/收尾定时器
     @State private var scrollToken = 0
     @State private var markEditorContext: MarkEditorContext?
@@ -254,6 +256,15 @@ struct ContentView: View {
                                   enterMultiSelect(editing: mark)
                               }
                           })
+        }
+        .alert("标记别名", isPresented: $showAliasPrompt) {
+            TextField("如：出差北京、项目截止…", text: $aliasDraft)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("取消", role: .cancel) { }
+            Button("确定") { multiAlias = aliasDraft }
+        } message: {
+            Text("给这组日期起个名字，会直接显示在日历格子的横条上；留空则显示「未命名」。")
         }
         .fullScreenCover(item: $dayDetail) { target in
             DayDetailView(date: target.date)
@@ -577,23 +588,29 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                HStack(spacing: u * 0.005) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: u * 0.013, weight: .semibold))
-                        .foregroundColor(gc.opacity(0.8))
-                    TextField("别名（如：出差北京），会显示在日历格子上", text: $multiAlias)
-                        .font(.system(size: u * 0.0155, weight: .semibold))
-                        .foregroundColor(gc)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .focused($multiAliasFocused)
-                        .onSubmit { multiAliasFocused = false }
+                Button {
+                    aliasDraft = multiAlias
+                    showAliasPrompt = true
+                } label: {
+                    HStack(spacing: u * 0.005) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: u * 0.013, weight: .semibold))
+                            .foregroundColor(gc.opacity(0.8))
+                        Text(multiAlias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                             ? "输入别名（如：出差北京）"
+                             : multiAlias)
+                            .font(.system(size: u * 0.0155, weight: .semibold))
+                            .foregroundColor(gc)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, u * 0.008)
+                    .frame(height: u * 0.034)
+                    .background(gc.opacity(0.10), in: RoundedRectangle(cornerRadius: u * 0.008))
+                    .overlay(RoundedRectangle(cornerRadius: u * 0.008).stroke(gc.opacity(0.55), lineWidth: 1))
                 }
-                .padding(.horizontal, u * 0.008)
-                .frame(height: u * 0.034)
-                .background(gc.opacity(0.10), in: RoundedRectangle(cornerRadius: u * 0.008))
-                .overlay(RoundedRectangle(cornerRadius: u * 0.008).stroke(gc.opacity(0.55), lineWidth: 1))
+                .buttonStyle(.plain)
 
                 Button {
                     multiSelectedKeys.removeAll()
@@ -608,7 +625,6 @@ struct ContentView: View {
                 .disabled(multiSelectedKeys.isEmpty)
 
                 Button {
-                    multiAliasFocused = false
                     exitMultiSelect()
                 } label: {
                     Text("取消")
@@ -1176,7 +1192,6 @@ struct ContentView: View {
         multiSelectedKeys.removeAll()
         multiAlias = ""
         multiColorIndex = 3
-        multiAliasFocused = false
         multiSelectMode = true
         reanchorMonth(keep)
     }
@@ -1187,7 +1202,6 @@ struct ContentView: View {
         multiSelectedKeys = Set(mark.dateKeys)
         multiColorIndex = max(0, min(DayMarkPalette.colors.count - 1, mark.colorIndex))
         multiAlias = mark.title
-        multiAliasFocused = false
         multiSelectMode = true
         // 定位到这个标记里第一个日期所在的月份，方便直接看到被选中的日期
         var target = anchorMonthID ?? visibleMonthID
@@ -1204,7 +1218,6 @@ struct ContentView: View {
         multiEditingMark = nil
         multiSelectedKeys.removeAll()
         multiAlias = ""
-        multiAliasFocused = false
         reanchorMonth(keep)
     }
 
