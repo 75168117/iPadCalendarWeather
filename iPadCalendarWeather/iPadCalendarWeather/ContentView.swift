@@ -352,7 +352,6 @@ struct ContentView: View {
             ClockView(u: u)
             Rectangle().fill(Color.appLine).frame(height: 1)
             weatherArea(u: u)
-            tickerBar(u: u)
         }
     }
 
@@ -455,68 +454,9 @@ struct ContentView: View {
                     Rectangle().fill(Color.appLine).frame(height: 1)
                 }
             )
-
-            // 实况：体感温度 + 湿度 + 更新时间
-            HStack(spacing: u * 0.015) {
-                Text("实况")
-                    .font(.system(size: u * 0.0115, weight: .medium))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, u * 0.006)
-                    .padding(.vertical, u * 0.003)
-                    .background(Color.appRed, in: RoundedRectangle(cornerRadius: 4))
-                HStack(spacing: u * 0.003) {
-                    Image(systemName: "thermometer")
-                        .font(.system(size: u * 0.019))
-                        .foregroundColor(.appRed)
-                    Text("\(store.weather.feel)°")
-                        .font(.system(size: u * 0.025))
-                        .foregroundColor(.appInk)
-                }
-                .fixedSize()
-                HStack(spacing: u * 0.003) {
-                    Image(systemName: "drop.fill")
-                        .font(.system(size: u * 0.017))
-                        .foregroundColor(.appRed)
-                    Text("\(store.weather.humidity)%")
-                        .font(.system(size: u * 0.025))
-                        .foregroundColor(.appInk)
-                }
-                .fixedSize()
-                Spacer(minLength: 0)
-                Text(updateText)
-                    .font(.system(size: u * 0.011))
-                    .foregroundColor(.appMuted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
-            .padding(.top, u * 0.006)
-            .frame(height: u * 0.060)
         }
         .padding(.horizontal, u * 0.026)
-    }
-
-    private func tickerBar(u: CGFloat) -> some View {
-        HStack(spacing: u * 0.008) {
-            Text("历")
-                .font(.system(size: u * 0.012))
-                .foregroundColor(.white)
-                .padding(.horizontal, u * 0.006)
-                .padding(.vertical, u * 0.002)
-                .background(Color.appRed, in: RoundedRectangle(cornerRadius: 3))
-            Text(tickerString)
-                .font(.system(size: u * 0.0125))
-                .foregroundColor(.appMuted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
-            Text(selectedInfo?.weekdayEN ?? "")
-                .font(.system(size: u * 0.0115))
-                .foregroundColor(.appMuted2)
-        }
-        .padding(.horizontal, u * 0.026)
-        .frame(height: u * 0.046)
-        .background(Color.appCardSoft)
-        .overlay(Rectangle().fill(Color.appLine).frame(height: 1), alignment: .top)
+        .padding(.bottom, u * 0.008)
     }
 
     // MARK: - 右栏：万年历
@@ -1336,18 +1276,6 @@ struct ContentView: View {
         markEditorContext = MarkEditorContext(dateKeys: keys, existing: nil, fromMultiSelect: true)
     }
 
-    private static let updateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f
-    }()
-
-    private var updateText: String {
-        guard let t = store.lastUpdated else { return "示例数据" }
-        return "更新 \(Self.updateFormatter.string(from: t))"
-    }
-
     private var headerDate: String {
         let c = Calendar.current
         return String(format: "%d年%02d月%02d日",
@@ -1359,13 +1287,6 @@ struct ContentView: View {
     private var headerMeta: String {
         guard let i = selectedInfo else { return "" }
         return "星期\(i.weekdayCN)  \(i.gzYear)【\(i.zodiac)年】  \(i.monthName)\(i.dayName)  \(i.gzMonth)\(i.gzDay)"
-    }
-
-    private var tickerString: String {
-        guard let i = selectedInfo else { return "" }
-        var s = "\(headerDate) 星期\(i.weekdayCN) · \(i.gzYear)【\(i.zodiac)年】\(i.monthName)\(i.dayName) · \(i.gzMonth)\(i.gzDay)"
-        if let tag = i.solarTerm ?? i.festival { s += " · \(tag)" }
-        return s
     }
 
     private static func monthStart(of date: Date) -> Date {

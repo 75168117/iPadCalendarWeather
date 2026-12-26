@@ -408,6 +408,20 @@ struct FilePreviewSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
+                Button {
+                    dismiss()
+                } label: {
+                    HStack(spacing: 2) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("返回")
+                            .font(.system(size: 15, weight: .medium))
+                    }
+                    .foregroundColor(DayTheme.blue)
+                    .padding(.vertical, 6)
+                    .padding(.trailing, 2)
+                }
+                .buttonStyle(.plain)
                 DayFileBadge(ext: file.ext, size: 28)
                 Text(file.title)
                     .font(.system(size: 15, weight: .semibold))
