@@ -384,9 +384,9 @@ struct ContentView: View {
                         jumpToYearMonth(y, curMonth)
                     } label: {
                         if y == curYear {
-                            Label("\(y)年", systemImage: "checkmark")
+                            Label { Text(verbatim: "\(y)年") } icon: { Image(systemName: "checkmark") }
                         } else {
-                            Text("\(y)年")
+                            Text(verbatim: "\(y)年")
                         }
                     }
                 }
@@ -399,9 +399,9 @@ struct ContentView: View {
                         jumpToYearMonth(curYear, m)
                     } label: {
                         if m == curMonth {
-                            Label("\(m)月", systemImage: "checkmark")
+                            Label { Text(verbatim: "\(m)月") } icon: { Image(systemName: "checkmark") }
                         } else {
-                            Text("\(m)月")
+                            Text(verbatim: "\(m)月")
                         }
                     }
                 }
@@ -586,10 +586,10 @@ struct ContentView: View {
                     yearMonthDropdowns(u: u)
                 }
                 Spacer(minLength: u * 0.008)
-                HStack(spacing: u * 0.012) {
-                    navButton("今", u: u, action: jumpToday)
-                    navButton("‹", u: u, action: { goMonth(-1) })
-                    navButton("›", u: u, action: { goMonth(1) })
+                HStack(spacing: u * 0.008) {
+                    todayButton(u: u, action: jumpToday)
+                    monthNavButton("‹ 上一月", u: u, action: { goMonth(-1) })
+                    monthNavButton("下一月 ›", u: u, action: { goMonth(1) })
                     if !multiSelectMode {
                         pillButton("多选", u: u, highlighted: false) { enterMultiSelect() }
                         pillButton("标记", u: u, highlighted: false) { showMarkList = true }
@@ -617,12 +617,29 @@ struct ContentView: View {
         .padding(.bottom, u * 0.012)
     }
 
-    private func navButton(_ title: String, u: CGFloat, action: @escaping () -> Void) -> some View {
+    /// 「今」按钮：红底白字突出显示，方便一眼找到回到今天
+    private func todayButton(u: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text("今")
+                .font(.system(size: u * 0.022, weight: .bold))
+                .foregroundColor(.white)
+                .frame(width: u * 0.052, height: u * 0.052)
+                .background(Color.appRed, in: RoundedRectangle(cornerRadius: u * 0.012))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 上一月 / 下一月按钮（文字更直观）
+    private func monthNavButton(_ title: String, u: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: u * 0.026, weight: .medium))
+                .font(.system(size: u * 0.0155, weight: .medium))
                 .foregroundColor(.appMuted2)
-                .frame(width: u * 0.052, height: u * 0.052)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, u * 0.009)
+                .frame(height: u * 0.052)
                 .contentShape(Rectangle())
                 .overlay(RoundedRectangle(cornerRadius: u * 0.012).stroke(Color.appLine, lineWidth: 1))
         }
@@ -899,7 +916,7 @@ struct ContentView: View {
         // 按当月实际占用的行数渲染（4～6 行）：最后一行整行空白时不再保留，避免出现空行
         let rows = max(1, cs.count / 7)
         return VStack(spacing: 0) {
-            Text("\(year)年\(month)月")
+            Text(verbatim: "\(year)年\(month)月")
                 .font(.system(size: u * 0.0145, weight: .medium))
                 .foregroundColor(.appMuted2)
                 .frame(maxWidth: .infinity)
