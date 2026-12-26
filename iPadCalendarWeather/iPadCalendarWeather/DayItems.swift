@@ -935,10 +935,17 @@ struct DayMark: Codable, Identifiable, Equatable, Hashable {
     var updatedAt: Date = Date()
 }
 
+/// 每个标识在日历格子里的固定堆叠层级与显示色（全局稳定，保证同一标识跨日期落在同一水平线）
+struct DayMarkLayout {
+    let slot: Int
+    let colorIndex: Int
+}
+
 final class DayMarksStore: ObservableObject {
     static let shared = DayMarksStore()
 
     @Published private(set) var marks: [DayMark] = []
+    @Published private(set) var layouts: [UUID: DayMarkLayout] = [:]
     private let fm = FileManager.default
 
     private var storeURL: URL {
@@ -954,12 +961,40 @@ final class DayMarksStore: ObservableObject {
         guard let data = try? Data(contentsOf: storeURL),
               let decoded = try? JSONDecoder().decode([DayMark].self, from: data) else { return }
         marks = decoded
+        recomputeLayouts()
     }
 
     private func save() {
         if let data = try? JSONEncoder().encode(marks) {
             try? data.write(to: storeURL, options: .atomic)
         }
+        recomputeLayouts()
+    }
+
+    /// 按创建顺序为每个标识分配全局固定的层级 slot 和显示色：
+    /// 同一标识在所有日期的 slot / 颜色相同 → 横条在同一水平线；
+    /// 同一天不同标识的 slot / 颜色互不相同 → 堆叠且不撞色。
+    private func recomputeLayouts() {
+        let paletteCount = DayMarkPalette.colors.count
+        var usedSlots: [String: Set<Int>] = [:]
+        var usedColors: [String: Set<Int>] = [:]
+        var result: [UUID: DayMarkLayout] = [:]
+        for mark in marks.sorted(by: { $0.createdAt < $1.createdAt }) {
+            var slot = 0
+            while mark.dateKeys.contains(where: { usedSlots[$0]?.contains(slot) ?? false }) {
+                slot += 1
+            }
+            var color = ((mark.colorIndex % paletteCount) + paletteCount) % paletteCount
+            while mark.dateKeys.contains(where: { usedColors[$0]?.contains(color) ?? false }) {
+                color = (color + 1) % paletteCount
+            }
+            result[mark.id] = DayMarkLayout(slot: slot, colorIndex: color)
+            for key in mark.dateKeys {
+                usedSlots[key, default: []].insert(slot)
+                usedColors[key, default: []].insert(color)
+            }
+        }
+        layouts = result
     }
 
     /// 某一天上的所有标记（按创建时间排序）

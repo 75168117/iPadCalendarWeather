@@ -792,25 +792,25 @@ struct ContentView: View {
                     }
                 }
                 .coordinateSpace(name: "calScroll")
-                // 首次进入时若容器高度发生变化（闪屏收起、旋转等），重新把当前月贴到顶部，
-                // 保证月份标题栏始终紧贴星期栏、不出现半行错位
-                .onChange(of: geo.size.height) { _ in
+                // 容器尺寸变化（横竖屏旋转、分屏、闪屏收起、多选条出现/消失）都会改变每月行高，
+                // LazyVStack 重排后滚动偏移会漂移甚至滚回顶部（1950 年 1 月），
+                // 因此每次尺寸变化都把用户当前停留的月份重新贴回顶部
+                .onChange(of: geo.size) { _ in
                     if calendarReady {
-                        // 多选操作条出现/消失会让日历区域高度变化、每个月的行高跟着变，
-                        // 内容偏移会漂移；正在定位（或刚切换多选）时把当前月重新贴回顶部
-                        if programmaticScroll, let target = anchorMonthID {
-                            DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
-                        }
-                        return
+                        let target = anchorMonthID ?? visibleMonthID
+                        reanchorMonth(target)
+                    } else {
+                        let target = Self.monthID(for: Date())
+                        proxy.scrollTo(target, anchor: .top)
                     }
-                    let target = Self.monthID(for: Date())
-                    proxy.scrollTo(target, anchor: .top)
                 }
                 .onPreferenceChange(VisibleMonthKey.self) { dict in
                     // 退到后台/返回前台、或全屏「当天内容」页遮挡期间，系统会重排底层布局并上报无效坐标，
                     // 此时忽略，避免显示的月份被改成 1950 年 1 月
                     guard scenePhase == .active, !programmaticScroll, dayDetail == nil else { return }
                     guard let id = Self.topVisibleMonth(dict) else { return }
+                    // 单次偏好更新若跨越多月（旋转/重排异常），视为无效坐标丢弃
+                    guard abs(id - visibleMonthID) <= 2 else { return }
                     anchorMonthID = id
                     guard id != visibleMonthID else { return }
                     visibleMonthID = id
@@ -918,8 +918,6 @@ struct ContentView: View {
                     let dateKey = DayFormat.dateKey(date)
                     let isMultiOn = multiSelectMode && multiSelectedKeys.contains(dateKey)
                     let cellMarks = marks.marks(on: dateKey)
-                    /// 同一天多个标记分配互不相同的颜色（保留各自原色，冲突时顺延到未用色）
-                    let displayMarkColors = Self.distinctMarkColors(cellMarks)
                     let numberRed = isWeekend || (info?.isFestive ?? false)
                     let daysInMonth = cal.range(of: .day, in: .month, for: date)?.count ?? 31
                     // 同一组里相邻的日期（同一行、同一月内）连成一条色带：只在整段首尾做圆角
@@ -974,7 +972,7 @@ struct ContentView: View {
                                     color: multiGroupColor, editing: true,
                                     runStart: multiRunStart, runEnd: multiRunEnd, u: u)
                         } else if !cellMarks.isEmpty {
-                            stackedMarkBars(cellMarks, colors: displayMarkColors,
+                            stackedMarkBars(cellMarks,
                                             isRowStart: isRowStart, isRowEnd: isRowEnd,
                                             prevKey: prevKey, nextKey: nextKey, u: u)
                         }
@@ -1085,47 +1083,35 @@ struct ContentView: View {
             .allowsHitTesting(false)
     }
 
-    /// 同一天多个标记：用互不相同的颜色、自下而上堆叠（最多 3 条，超出时在最后一条追加 +N）
-    private func stackedMarkBars(_ marksOnDay: [DayMark], colors: [Int],
+    /// 同一天多个标记：按全局固定 slot 绝对定位、自下而上堆叠。
+    /// 同一标识在所有日期 slot 相同 → 落在同一水平线、连成一条直线；颜色也全局固定。
+    private func stackedMarkBars(_ marksOnDay: [DayMark],
                                  isRowStart: Bool, isRowEnd: Bool,
                                  prevKey: String, nextKey: String, u: CGFloat) -> some View {
-        let limit = 3
-        let shown = min(marksOnDay.count, limit)
         let barH = u * 0.018
-        return VStack(spacing: u * 0.002) {
-            ForEach(0..<shown, id: \.self) { i in
-                let mark = marksOnDay[i]
-                let color = DayMarkPalette.color(colors[i])
-                let rStart = isRowStart || !mark.dateKeys.contains(prevKey)
-                let rEnd = isRowEnd || !mark.dateKeys.contains(nextKey)
-                let extra = (i == shown - 1) ? (marksOnDay.count - shown) : 0
-                let label = extra > 0 ? "\(mark.title) +\(extra)" : mark.title
-                markBarContent(label, color: color, editing: false,
-                               runStart: rStart, runEnd: rEnd, u: u, height: barH)
+        let gap = u * 0.002
+        let bottomPad = u * 0.005
+        let maxSlot = 3
+        let hiddenCount = marksOnDay.filter { (marks.layouts[$0.id]?.slot ?? 0) >= maxSlot }.count
+        let topVisibleSlot = marksOnDay.compactMap({ marks.layouts[$0.id]?.slot })
+            .filter { $0 < maxSlot }.max() ?? 0
+        return ZStack(alignment: .bottom) {
+            ForEach(marksOnDay, id: \.id) { mark in
+                let layout = marks.layouts[mark.id] ?? DayMarkLayout(slot: 0, colorIndex: mark.colorIndex)
+                if layout.slot < maxSlot {
+                    let color = DayMarkPalette.color(layout.colorIndex)
+                    let rStart = isRowStart || !mark.dateKeys.contains(prevKey)
+                    let rEnd = isRowEnd || !mark.dateKeys.contains(nextKey)
+                    let extra = (layout.slot == topVisibleSlot) ? hiddenCount : 0
+                    let label = extra > 0 ? "\(mark.title) +\(extra)" : mark.title
+                    markBarContent(label, color: color, editing: false,
+                                   runStart: rStart, runEnd: rEnd, u: u, height: barH)
+                        .padding(.bottom, bottomPad + CGFloat(layout.slot) * (barH + gap))
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .padding(.bottom, u * 0.005)
         .allowsHitTesting(false)
-    }
-
-    /// 同一天多个标记分配互不相同的颜色（尽量保留各自原色，冲突时顺延到未使用色）
-    private static func distinctMarkColors(_ marksOnDay: [DayMark]) -> [Int] {
-        let count = DayMarkPalette.colors.count
-        var used = Set<Int>()
-        var result: [Int] = []
-        for mark in marksOnDay {
-            var idx = max(0, min(count - 1, mark.colorIndex))
-            if used.contains(idx) {
-                for step in 1..<count {
-                    let candidate = (idx + step) % count
-                    if !used.contains(candidate) { idx = candidate; break }
-                }
-            }
-            used.insert(idx)
-            result.append(idx)
-        }
-        return result
     }
 
     /// 日期格子左上角的小方框「闹」角标
@@ -1309,8 +1295,8 @@ struct ContentView: View {
         visibleMonthID = id
         displayedMonth = Self.date(fromMonthID: id)
         let proxy = scrollProxy
-        // 高度变化后的布局可能分多个 runloop 才稳定，多点重试（高度再变化时 onChange 里还会补一次）
-        for delay in [0.02, 0.08, 0.18, 0.34, 0.55] {
+        // 高度变化后的布局可能分多个 runloop 才稳定（旋转时更慢），多点重试（高度再变化时 onChange 里还会补一次）
+        for delay in [0.02, 0.08, 0.18, 0.34, 0.55, 0.85] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard scrollToken == token else { return }
                 withTransaction(Transaction(animation: nil)) {
@@ -1318,7 +1304,7 @@ struct ContentView: View {
                 }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
             guard scrollToken == token else { return }
             programmaticScroll = false
             if visibleMonthID != id {

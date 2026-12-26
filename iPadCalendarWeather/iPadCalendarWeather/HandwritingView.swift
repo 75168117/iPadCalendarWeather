@@ -547,6 +547,9 @@ struct HandwritingView: View {
     @State private var dragStartOffset: CGSize = .zero
     /// 书写过程中长按不动进入拖动状态
     @State private var isHoldDragging = false
+    /// 手指捏合缩放倍数（1 = 默认按纸张真实尺寸/适配尺寸）
+    @State private var zoomScale: CGFloat = 1
+    @State private var zoomStart: CGFloat = 1
 
     /// 逻辑画布宽度固定 480，高度按纸张实际宽高比换算；所有手写文件共用这套坐标
     private let logicalWidth: CGFloat = 480
@@ -598,9 +601,9 @@ struct HandwritingView: View {
 
     private var hintText: String {
         if tool == .pan {
-            return "按住拖动可移动纸张 · 点「笔」开始书写"
+            return "双指可缩放 · 按住拖动可移动纸张 · 点「笔」开始书写"
         }
-        return "长按画布不动可拖动页面 · 再点一次「笔」/「橡皮」回到拖动"
+        return "双指可缩放 · 长按画布不动可拖动页面 · 再点一次「笔」/「橡皮」回到拖动"
     }
     /// 本机屏幕物理像素密度（用于把毫米换算成屏幕上的真实尺寸）
     private static var screenPPI: CGFloat {
@@ -628,12 +631,23 @@ struct HandwritingView: View {
         return pointsPerMM * paperWidthMM / logicalWidth
     }
 
-    /// 默认按真实物理尺寸（A4 = 210×297mm）；若纸张超出可用区域则等比缩小到刚好完整可见
+    /// 默认按真实物理尺寸（A4 = 210×297mm）；若纸张超出可用区域则等比缩小到刚好完整可见，
+    /// 再叠加手指捏合的缩放倍数
     private func displayScale(viewport: CGSize) -> CGFloat {
         let fitPad = min(viewport.width, viewport.height) * 0.02
         let fit = min(max(80, viewport.width - fitPad) / paperOuterSize.width,
                       max(80, viewport.height - fitPad) / paperOuterSize.height)
-        return min(physicalScale, fit)
+        return min(physicalScale, fit) * zoomScale
+    }
+
+    private var magnifyGesture: some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                zoomScale = min(max(zoomStart * value, 0.35), 4.0)
+            }
+            .onEnded { value in
+                zoomStart = zoomScale
+            }
     }
 
     var body: some View {
@@ -661,10 +675,10 @@ struct HandwritingView: View {
                     }
                 }
                 if landscape {
-                    // 横屏：设置移到左侧竖排，纸面占右侧全部空间
+                    // 横屏：设置移到左侧竖排（紧凑窄栏），纸面占右侧全部空间
                     HStack(spacing: 0) {
                         toolbarVertical
-                            .frame(width: min(260, max(196, outer.size.width * 0.22)))
+                            .frame(width: min(172, max(132, outer.size.width * 0.13)))
                             .frame(maxHeight: .infinity)
                             .background(Color.appCardSoft.opacity(0.55))
                         Rectangle().fill(DayTheme.line).frame(width: 1)
@@ -724,10 +738,13 @@ struct HandwritingView: View {
             .gesture(panGesture(viewport: CGSize(width: vw, height: vh),
                                 paper: CGSize(width: paperW, height: paperH)),
                      including: tool == .pan ? .all : .none)
+            .simultaneousGesture(magnifyGesture)
             .onChange(of: geo.size) { _ in
-                // 旋转 / 尺寸变化后回到居中
+                // 旋转 / 尺寸变化后回到居中并恢复默认适配缩放
                 panOffset = .zero
                 dragStartOffset = .zero
+                zoomScale = 1
+                zoomStart = 1
             }
             .onChange(of: tool) { newValue in
                 // 切换工具时若拖动中，结束时保持当前位置
@@ -740,38 +757,38 @@ struct HandwritingView: View {
 
     private var toolbarVertical: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 verticalSection("笔 / 橡皮") {
-                    HStack(spacing: 8) {
-                        toolButton("笔", active: tool == .pen) { tool = (tool == .pen ? .pan : .pen) }
-                        toolButton("橡皮", active: tool == .eraser) { tool = (tool == .eraser ? .pan : .eraser) }
+                    HStack(spacing: 6) {
+                        compactToolButton("笔", active: tool == .pen) { tool = (tool == .pen ? .pan : .pen) }
+                        compactToolButton("橡皮", active: tool == .eraser) { tool = (tool == .eraser ? .pan : .eraser) }
                     }
                 }
                 verticalSection("笔型") {
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: 5) {
                         ForEach(PenType.allCases) { type in
-                            toolButton(type.title, active: tool == .pen && penType == type) {
+                            compactToolButton(type.title, active: tool == .pen && penType == type) {
                                 selectPenType(type)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
-                verticalSection("笔粗细 \(String(format: "%.1fmm", currentPenWidthMM))") {
-                    HStack(spacing: 8) {
+                verticalSection("粗细 \(String(format: "%.1fmm", currentPenWidthMM))") {
+                    HStack(spacing: 5) {
                         Slider(value: penWidthBinding,
                                in: penType.minWidthMM...penType.maxWidthMM,
                                step: 0.1)
                             .tint(DayTheme.purple)
                         Text(String(format: "%.1f", currentPenWidthMM))
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .monospacedDigit()
                             .foregroundColor(DayTheme.text2)
-                            .frame(width: 34, alignment: .trailing)
+                            .frame(width: 30, alignment: .trailing)
                     }
                 }
                 verticalSection("颜色") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 30), spacing: 8)], spacing: 8) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 26), spacing: 6)], spacing: 6) {
                         ForEach(Array(penColors.enumerated()), id: \.offset) { idx, c in
                             Button {
                                 colorIndex = idx
@@ -779,7 +796,7 @@ struct HandwritingView: View {
                             } label: {
                                 Circle()
                                     .fill(Color(uiColor: c))
-                                    .frame(width: 25, height: 25)
+                                    .frame(width: 22, height: 22)
                                     .overlay(
                                         Circle().stroke(tool == .pen && colorIndex == idx
                                                         ? Color(red: 0.114, green: 0.114, blue: 0.114).opacity(0.85)
@@ -792,36 +809,55 @@ struct HandwritingView: View {
                     }
                 }
                 verticalSection("画布 / 格式") {
-                    VStack(alignment: .leading, spacing: 7) {
-                        toolButton("画布 \(PaperSizes.label(for: paperWidthMM, height: paperHeightMM))", active: false) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        compactToolButton("画布 \(PaperSizes.label(for: paperWidthMM, height: paperHeightMM))", active: false) {
                             showSizeSheet = true
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        toolButton("格式 \(paperFormat.title)", active: false) {
+                        compactToolButton("格式 \(paperFormat.title)", active: false) {
                             showSizeSheet = true
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 verticalSection("操作") {
-                    HStack(spacing: 8) {
-                        toolButton("撤销", active: false) { canvasRef?.undoManager?.undo() }
-                        toolButton("清空", active: false) { clearCanvas() }
+                    HStack(spacing: 6) {
+                        compactToolButton("撤销", active: false) { canvasRef?.undoManager?.undo() }
+                        compactToolButton("清空", active: false) { clearCanvas() }
                     }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 14)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
         }
     }
 
     private func verticalSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(.system(size: 11.5, weight: .bold))
+                .font(.system(size: 10.5, weight: .bold))
                 .foregroundColor(DayTheme.text3)
             content()
         }
+    }
+
+    /// 竖排窄栏用的紧凑按钮
+    private func compactToolButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .foregroundColor(active ? DayTheme.purpleSoft : DayTheme.text2)
+                .padding(.horizontal, 8)
+                .frame(height: 29)
+                .background(active ? DayTheme.purple.opacity(0.15) : Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(active ? DayTheme.purple.opacity(0.45) : Color.black.opacity(0.1), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: 工具栏（竖屏横排顶部）
@@ -1028,6 +1064,8 @@ struct HandwritingView: View {
         paperHeightMM = h
         panOffset = .zero
         dragStartOffset = .zero
+        zoomScale = 1
+        zoomStart = 1
     }
 
     // MARK: 读写
