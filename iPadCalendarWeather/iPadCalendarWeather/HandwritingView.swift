@@ -199,11 +199,11 @@ struct HandwritingCanvas: UIViewRepresentable {
             self.parent = parent
         }
 
-        /// 只让手指（.finger）拖动画纸；Apple Pencil 的触摸交给 PKCanvasView 书写/擦除
+        /// 只让手指等非手写笔触摸拖动画纸；Apple Pencil（.pencil）交给 PKCanvasView 书写/擦除
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldReceive touch: UITouch) -> Bool {
             if gestureRecognizer is FingerPanGestureRecognizer {
-                return touch.type == .finger
+                return touch.type != .pencil
             }
             return true
         }
