@@ -280,6 +280,15 @@ struct ContentView: View {
         }
         .onChange(of: calendarReady) { _ in tryDismissSplash() }
         .onChange(of: weatherSettled) { _ in tryDismissSplash() }
+        .onChange(of: dayDetail?.id) { newValue in
+            // 从全屏「当天内容」页返回时（尤其是隔天返回），底层日历可能被系统重排或滚回顶部（1950 年 1 月），
+            // 等 cover 收起动画结束后重新锚定到离开前停留的月份
+            if newValue == nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    restoreMonthAnchor()
+                }
+            }
+        }
     }
 
     // MARK: - 启动闪屏（背后完成日历定位与天气加载，就绪后淡出，避免看到日期跳动）
@@ -798,9 +807,9 @@ struct ContentView: View {
                     proxy.scrollTo(target, anchor: .top)
                 }
                 .onPreferenceChange(VisibleMonthKey.self) { dict in
-                    // 退到后台/返回前台的过程中系统会重排布局并上报无效坐标，
+                    // 退到后台/返回前台、或全屏「当天内容」页遮挡期间，系统会重排底层布局并上报无效坐标，
                     // 此时忽略，避免显示的月份被改成 1950 年 1 月
-                    guard scenePhase == .active, !programmaticScroll else { return }
+                    guard scenePhase == .active, !programmaticScroll, dayDetail == nil else { return }
                     guard let id = Self.topVisibleMonth(dict) else { return }
                     anchorMonthID = id
                     guard id != visibleMonthID else { return }
@@ -932,23 +941,43 @@ struct ContentView: View {
                     }()
                     let hasAlarm = dayItems.hasUpcomingAlarm(on: date, now: alarmNow)
                     let hasContent = dayItems.hasAnyContent(dateKey)
+                    // 选中日期铺满整格的浅色背景；今天保留红色描边
                     let cellFill: Color = {
-                        if isSelected && !multiSelectMode { return Color.appRedSoft }
+                        if isSelected && !multiSelectMode { return Color.appBlue.opacity(0.13) }
                         return Color.clear
                     }()
                     let cellStroke: Color = {
-                        if isToday || (isSelected && !multiSelectMode) { return Color.appRed }
+                        if isSelected && !multiSelectMode { return Color.appBlue.opacity(0.75) }
+                        if isToday { return Color.appRed }
                         return Color.clear
                     }()
                     let aliasText = multiAlias.trimmingCharacters(in: .whitespacesAndNewlines)
                     ZStack(alignment: .topLeading) {
-                        // 多选色带 / 已保存标记色带：同一组里相邻日期无缝连成一条
+                        // 选中日期的浅色背景（铺满整格，位于标记横条之下）
+                        if isSelected && !multiSelectMode || isToday {
+                            RoundedRectangle(cornerRadius: u * 0.008)
+                                .fill(cellFill)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: u * 0.008)
+                                        .stroke(cellStroke,
+                                                lineWidth: (isToday && isSelected && !multiSelectMode) ? 1.5 : 1)
+                                )
+                                .padding(.horizontal, u * 0.002)
+                                .padding(.vertical, u * 0.002)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .allowsHitTesting(false)
+                        }
+
+                        // 小高度横条标识（连续日期无缝相连，横条内直接显示标识名）
                         if isMultiOn {
-                            groupBand(color: multiGroupColor, editing: true,
-                                      runStart: multiRunStart, runEnd: multiRunEnd, u: u)
+                            markBar(aliasText.isEmpty ? "未命名" : aliasText,
+                                    color: multiGroupColor, editing: true,
+                                    runStart: multiRunStart, runEnd: multiRunEnd, u: u)
                         } else if let mark = firstMark {
-                            groupBand(color: DayMarkPalette.color(mark.colorIndex), editing: false,
-                                      runStart: markRunStart, runEnd: markRunEnd, u: u)
+                            let extra = cellMarks.count - 1
+                            markBar(extra > 0 ? "\(mark.title) +\(extra)" : mark.title,
+                                    color: DayMarkPalette.color(mark.colorIndex), editing: false,
+                                    runStart: markRunStart, runEnd: markRunEnd, u: u)
                         }
 
                         VStack(spacing: u * 0.004) {
@@ -966,18 +995,7 @@ struct ContentView: View {
                         }
                         .padding(.top, u * 0.006)
                         .padding(.horizontal, u * 0.008)
-                        // 底部有别名标签的日期把日期数字略微上移，给标签留出空间
-                        .padding(.bottom, (isMultiOn || firstMark != nil) ? u * 0.021 : u * 0.006)
-                        .background(
-                            RoundedRectangle(cornerRadius: u * 0.010)
-                                .fill(cellFill)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: u * 0.010)
-                                .stroke(cellStroke,
-                                        lineWidth: (isToday && isSelected && !multiSelectMode) ? 1.5 : 1)
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
                         if hasAlarm {
                             // 负内边距：让角标紧贴格子左上角并轻微压住网格线
@@ -998,16 +1016,13 @@ struct ContentView: View {
                         }
 
                         if isMultiOn {
-                            // 多选编辑中：格子底部即时显示这组日期的别名（未填时显示淡色「未命名」）
-                            editingAliasTag(aliasText, color: multiGroupColor, u: u)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                                .padding(.bottom, u * 0.009)
-                                .allowsHitTesting(false)
-                        } else if let mark = firstMark {
-                            // 已保存的标记：底部实心组色别名标签
-                            savedAliasTag(mark, extraCount: cellMarks.count - 1, u: u)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                                .padding(.bottom, u * 0.009)
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: u * 0.020))
+                                .foregroundColor(.appBlue)
+                                .background(Circle().fill(Color.white).frame(width: u * 0.014, height: u * 0.014))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                                .padding(.top, u * 0.004)
+                                .padding(.trailing, u * 0.004)
                                 .allowsHitTesting(false)
                         }
                     }
@@ -1034,10 +1049,12 @@ struct ContentView: View {
         }
     }
 
-    /// 一组日期（多选选中或已保存标记）的色带：连续日期格之间无缝连接，只在整段首尾做圆角
-    private func groupBand(color: Color, editing: Bool, runStart: Bool, runEnd: Bool, u: CGFloat) -> some View {
-        let radius = u * 0.013
-        let sideInset = u * 0.006
+    /// 小高度横条标识：连续日期无缝相连成一条横条，只在整段首尾做圆角，横条内显示标识名
+    private func markBar(_ label: String, color: Color, editing: Bool,
+                         runStart: Bool, runEnd: Bool, u: CGFloat) -> some View {
+        let barH = u * 0.021
+        let radius = barH * 0.42
+        let sideInset = u * 0.005
         let shape = UnevenRoundedRectangle(
             topLeadingRadius: runStart ? radius : 0,
             bottomLeadingRadius: runStart ? radius : 0,
@@ -1046,57 +1063,21 @@ struct ContentView: View {
             style: .continuous
         )
         return ZStack {
-            shape.fill(color.opacity(editing ? 0.13 : 0.07))
-            if editing {
-                // 只画上下两条细线：相连的格子之间不出现竖线，看起来是一条完整的带子
-                VStack(spacing: 0) {
-                    Rectangle().fill(color.opacity(0.55)).frame(height: 1.2)
-                    Spacer(minLength: 0)
-                    Rectangle().fill(color.opacity(0.55)).frame(height: 1.2)
-                }
-                .padding(.leading, runStart ? radius : 0)
-                .padding(.trailing, runEnd ? radius : 0)
-            }
+            shape.fill(color.opacity(editing ? 0.92 : 0.95))
+            Text(label)
+                .font(.system(size: u * 0.011, weight: .bold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+                .truncationMode(.tail)
+                .padding(.horizontal, u * 0.006)
         }
-        .padding(.top, u * 0.007)
-        .padding(.bottom, u * 0.007)
+        .frame(maxWidth: .infinity, minHeight: barH, maxHeight: barH)
         .padding(.leading, runStart ? sideInset : 0)
         .padding(.trailing, runEnd ? sideInset : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .padding(.bottom, u * 0.006)
         .allowsHitTesting(false)
-    }
-
-    /// 多选编辑中：格子底部的别名小标签（白底组色描边）；未填别名时显示淡色「未命名」
-    private func editingAliasTag(_ text: String, color: Color, u: CGFloat) -> some View {
-        let unnamed = text.isEmpty
-        return Text(unnamed ? "未命名" : text)
-            .font(.system(size: u * 0.0115, weight: .bold))
-            .foregroundColor(color.opacity(unnamed ? 0.55 : 1))
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .padding(.horizontal, u * 0.005)
-            .padding(.vertical, u * 0.0018)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.005))
-            .overlay(
-                RoundedRectangle(cornerRadius: u * 0.005)
-                    .stroke(color.opacity(0.55), lineWidth: 0.8)
-            )
-            .padding(.horizontal, u * 0.012)
-    }
-
-    /// 已保存的标记：格子底部的实心组色别名标签（同一天有多个标记时显示第一个并追加 +N）
-    private func savedAliasTag(_ mark: DayMark, extraCount: Int, u: CGFloat) -> some View {
-        let color = DayMarkPalette.color(mark.colorIndex)
-        let text = extraCount > 0 ? "\(mark.title) +\(extraCount)" : mark.title
-        return Text(text)
-            .font(.system(size: u * 0.0115, weight: .bold))
-            .foregroundColor(.white)
-            .lineLimit(1)
-            .minimumScaleFactor(0.65)
-            .padding(.horizontal, u * 0.006)
-            .padding(.vertical, u * 0.0018)
-            .background(color, in: RoundedRectangle(cornerRadius: u * 0.005))
-            .padding(.horizontal, u * 0.006)
     }
 
     /// 日期格子左上角的小方框「闹」角标
@@ -1456,13 +1437,15 @@ struct ContentView: View {
         visibleMonthID = target
         displayedMonth = Self.date(fromMonthID: target)
         let proxy = scrollProxy
-        for delay in [0.05, 0.25, 0.55] {
+        for delay in [0.05, 0.25, 0.55, 0.9] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard scrollToken == token else { return }
-                proxy?.scrollTo(target, anchor: .top)
+                withTransaction(Transaction(animation: nil)) {
+                    proxy?.scrollTo(target, anchor: .top)
+                }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
             guard scrollToken == token else { return }
             programmaticScroll = false
             if visibleMonthID != target {
