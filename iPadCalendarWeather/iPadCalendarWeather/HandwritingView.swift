@@ -605,39 +605,12 @@ struct HandwritingView: View {
         }
         return "双指可缩放 · 长按画布不动可拖动页面 · 再点一次「笔」/「橡皮」回到拖动"
     }
-    /// 本机屏幕物理像素密度（用于把毫米换算成屏幕上的真实尺寸）
-    private static var screenPPI: CGFloat {
-        var info = utsname()
-        uname(&info)
-        let machine = withUnsafePointer(to: &info.machine) {
-            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
-        }
-        // iPad mini 全系为 326 ppi，其余 iPad 为 264 ppi
-        let miniIDs: Set<String> = [
-            "iPad2,5", "iPad2,6", "iPad2,7",
-            "iPad4,4", "iPad4,5", "iPad4,6",
-            "iPad5,1", "iPad5,2",
-            "iPad11,1", "iPad11,2",
-            "iPad14,1", "iPad14,2",
-            "iPad16,1", "iPad16,2"
-        ]
-        return miniIDs.contains(machine) ? 326 : 264
-    }
-
-    /// 纸张按屏幕物理像素密度换算出的「真实物理尺寸」显示比例（不同 iPad 机型自动适配 PPI）
-    private var physicalScale: CGFloat {
-        let pointsPerInch = Self.screenPPI / max(1, UIScreen.main.scale)
-        let pointsPerMM = pointsPerInch / 25.4
-        return pointsPerMM * paperWidthMM / logicalWidth
-    }
-
-    /// 默认按真实物理尺寸（A4 = 210×297mm）；若纸张超出可用区域则等比缩小到刚好完整可见，
+    /// 纸面宽度铺满工具栏之外的全部可用宽度，高度按纸张比例自动伸缩（横竖屏切换时宽高随之变化），
     /// 再叠加手指捏合的缩放倍数
     private func displayScale(viewport: CGSize) -> CGFloat {
-        let fitPad = min(viewport.width, viewport.height) * 0.02
-        let fit = min(max(80, viewport.width - fitPad) / paperOuterSize.width,
-                      max(80, viewport.height - fitPad) / paperOuterSize.height)
-        return min(physicalScale, fit) * zoomScale
+        let pad = min(viewport.width, viewport.height) * 0.01
+        let fitWidth = max(80, viewport.width - pad) / paperOuterSize.width
+        return fitWidth * zoomScale
     }
 
     private var magnifyGesture: some Gesture {

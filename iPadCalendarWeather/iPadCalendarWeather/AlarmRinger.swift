@@ -127,7 +127,9 @@ final class AlarmRinger: NSObject, ObservableObject {
     private var monitor: Timer?
     private var vibrationTimer: Timer?
     private var autoStopTimer: Timer?
+    private var testTimer: Timer?
     private var player: AVAudioPlayer?
+    private var testPlayer: AVAudioPlayer?
     private var lastTick = Date()
     private var firedKeys: Set<String> = []
     private var firedDayKey = ""
@@ -293,6 +295,47 @@ final class AlarmRinger: NSObject, ObservableObject {
         }
         RunLoop.main.add(t, forMode: .common)
         vibrationTimer = t
+    }
+
+    /// 设置闹钟里的「试响」：用与真实响铃相同的 WAV + .playback 分类直接播放几秒，
+    /// 绕过静音开关，不依赖系统通知音量，也不弹全屏响铃界面
+    func playTestSound(seconds: TimeInterval = 4) {
+        stopTestSound()
+        AlarmSoundFactory.prepare()
+        guard ringing == nil else { return }
+        let url = AlarmSoundFactory.fileURL
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            AudioServicesPlayAlertSound(1005)
+            return
+        }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [.duckOthers])
+            try session.setActive(true)
+            let p = try AVAudioPlayer(contentsOf: url)
+            p.numberOfLoops = -1
+            p.volume = 1.0
+            p.prepareToPlay()
+            p.play()
+            testPlayer = p
+            let t = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
+                self?.stopTestSound()
+            }
+            RunLoop.main.add(t, forMode: .common)
+            testTimer = t
+        } catch {
+            AudioServicesPlayAlertSound(1005)
+        }
+    }
+
+    func stopTestSound() {
+        testTimer?.invalidate()
+        testTimer = nil
+        testPlayer?.stop()
+        testPlayer = nil
+        if ringing == nil {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     func stop() {

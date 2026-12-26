@@ -375,7 +375,7 @@ struct AlarmEditView: View {
                         Text("测试提醒")
                             .font(.system(size: 16))
                             .foregroundColor(DayTheme.text)
-                        Text("5 秒后按当前「声音」开关发一条测试提醒")
+                        Text("按当前「声音」开关播放几秒真实铃声")
                             .font(.system(size: 12))
                             .foregroundColor(DayTheme.text3)
                     }
@@ -408,16 +408,14 @@ struct AlarmEditView: View {
     }
 
     private func runTest() {
-        testStatus = "正在安排…"
-        testOK = false
-        DayItemsStore.shared.sendTestNotification(after: 5, soundOn: soundOn) { ok in
-            testOK = ok
-            if ok {
-                testStatus = "已安排：5 秒后会弹出一条测试提醒（请确认音量已打开，App 在前台或后台都能收到）。"
-            } else {
-                testStatus = "没有排上：通知权限未开启，请点上方红色提示去系统设置开启通知。"
-            }
+        guard soundOn else {
+            testOK = false
+            testStatus = "「声音」开关当前已关闭，试响不会发声。打开「声音」后再试。"
+            return
         }
+        testOK = true
+        testStatus = "正在试响约 4 秒，请听设备扬声器（与闹钟实际响铃声相同）。"
+        AlarmRinger.shared.playTestSound(seconds: 4)
     }
 
     // MARK: 节假日数据状态卡
