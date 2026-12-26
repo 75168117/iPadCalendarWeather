@@ -373,11 +373,11 @@ struct ContentView: View {
         }
     }
 
-    /// 星期栏上方的「年 / 月」下拉选择：选年、选月后右栏日历直接滚到该年该月
-    private func yearMonthDropdownBar(u: CGFloat) -> some View {
+    /// 顶部工具行左侧的「年 / 月」下拉选择（与右侧「今」按钮同一高度）
+    private func yearMonthDropdowns(u: CGFloat) -> some View {
         let curYear = visibleMonthID / 12
         let curMonth = visibleMonthID % 12 + 1
-        return HStack(spacing: u * 0.010) {
+        return HStack(spacing: u * 0.006) {
             Menu {
                 ForEach(1950...2050, id: \.self) { y in
                     Button {
@@ -408,13 +408,11 @@ struct ContentView: View {
             } label: {
                 dropdownLabel("\(curMonth)月", u: u)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.bottom, u * 0.010)
     }
 
     private func dropdownLabel(_ text: String, u: CGFloat) -> some View {
-        HStack(spacing: u * 0.006) {
+        HStack(spacing: u * 0.004) {
             Text(text)
                 .font(.system(size: u * 0.017, weight: .bold))
                 .foregroundColor(.appInk)
@@ -422,10 +420,10 @@ struct ContentView: View {
                 .font(.system(size: u * 0.010, weight: .bold))
                 .foregroundColor(.appMuted)
         }
-        .padding(.horizontal, u * 0.010)
-        .frame(height: u * 0.040)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.009))
-        .overlay(RoundedRectangle(cornerRadius: u * 0.009).stroke(Color.appLine, lineWidth: 1))
+        .padding(.horizontal, u * 0.009)
+        .frame(height: u * 0.052)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.010))
+        .overlay(RoundedRectangle(cornerRadius: u * 0.010).stroke(Color.appLine, lineWidth: 1))
         .contentShape(Rectangle())
     }
 
@@ -435,80 +433,30 @@ struct ContentView: View {
         scrollToMonth(mid)
     }
 
-    /// 左下角可点击的功能提示卡：点任一项直接打开当前选中日期的「当天内容」并定位到对应分区
+    /// 左下角快捷入口：只保留一个「打开当天内容」按钮
     private func leftHintCard(u: CGFloat) -> some View {
-        let items: [(String, String, String)] = [
-            ("bell.fill", "设置闹钟", "sec-alarm"),
-            ("mic.fill", "录音回放", "sec-rec"),
-            ("pencil", "手写画布", "sec-note"),
-            ("doc.text.fill", "微信文件", "sec-files")
-        ]
-        return VStack(alignment: .leading, spacing: u * 0.008) {
-            HStack(spacing: u * 0.006) {
-                Text("快捷入口")
-                    .font(.system(size: u * 0.011, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, u * 0.006)
-                    .padding(.vertical, u * 0.003)
-                    .background(Color.appBlue, in: RoundedRectangle(cornerRadius: u * 0.004))
-                Text("当天功能，点此直接进入")
-                    .font(.system(size: u * 0.0135, weight: .bold))
-                    .foregroundColor(.appInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+        Button {
+            openDayDetail(section: nil)
+        } label: {
+            HStack(spacing: u * 0.008) {
+                Image(systemName: "square.grid.2x2.fill")
+                    .font(.system(size: u * 0.016, weight: .semibold))
+                Text("打开当天内容")
+                    .font(.system(size: u * 0.016, weight: .bold))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: u * 0.013, weight: .bold))
             }
-            Text("点下方任一项打开当天内容；也可长按日历日期进入。")
-                .font(.system(size: u * 0.0115))
-                .foregroundColor(.appMuted2)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: u * 0.008) {
-                ForEach(items, id: \.2) { icon, title, section in
-                    Button {
-                        openDayDetail(section: section)
-                    } label: {
-                        HStack(spacing: u * 0.006) {
-                            Image(systemName: icon)
-                                .font(.system(size: u * 0.016, weight: .semibold))
-                                .foregroundColor(.appBlue)
-                            Text(title)
-                                .font(.system(size: u * 0.0145, weight: .semibold))
-                                .foregroundColor(.appInk)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: u * 0.011, weight: .bold))
-                                .foregroundColor(.appBlue)
-                        }
-                        .padding(.horizontal, u * 0.009)
-                        .frame(height: u * 0.048)
-                        .background(Color.appCardSoft, in: RoundedRectangle(cornerRadius: u * 0.008))
-                        .overlay(RoundedRectangle(cornerRadius: u * 0.008).stroke(Color.appLine, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            Button {
-                openDayDetail(section: nil)
-            } label: {
-                Text("打开当天内容 ›")
-                    .font(.system(size: u * 0.0145, weight: .bold))
-                    .foregroundColor(.appBlue)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: u * 0.046)
-                    .background(Color.appBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: u * 0.008))
-                    .overlay(RoundedRectangle(cornerRadius: u * 0.008).stroke(Color.appBlue.opacity(0.45), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
+            .foregroundColor(.white)
+            .padding(.horizontal, u * 0.014)
+            .frame(maxWidth: .infinity)
+            .frame(height: u * 0.056)
+            .background(Color.appBlue, in: RoundedRectangle(cornerRadius: u * 0.012))
+            .shadow(color: Color.appBlue.opacity(0.18), radius: 5, y: 2)
         }
-        .padding(.horizontal, u * 0.012)
-        .padding(.vertical, u * 0.012)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.012))
-        .overlay(RoundedRectangle(cornerRadius: u * 0.012).stroke(Color.appBlue.opacity(0.28), lineWidth: 1))
-        .shadow(color: Color.appBlue.opacity(0.06), radius: 5, y: 2)
+        .buttonStyle(.plain)
         .padding(.horizontal, u * 0.026)
-        .padding(.bottom, u * 0.010)
+        .padding(.bottom, u * 0.014)
     }
 
     private func openDayDetail(section: String?) {
@@ -600,7 +548,7 @@ struct ContentView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                     }
-                    .frame(height: u * 0.046)
+                    .frame(height: u * 0.058)
                     if idx < store.weather.days.count - 1 {
                         Rectangle().fill(Color.appLine).frame(height: 1)
                     }
@@ -622,14 +570,20 @@ struct ContentView: View {
 
     private func rightPane(u: CGFloat) -> some View {
         VStack(spacing: 0) {
-            HStack(alignment: .center) {
+            HStack(alignment: .center, spacing: u * 0.008) {
                 if multiSelectMode {
                     Text(multiHeaderText)
                         .font(.system(size: u * 0.019, weight: .bold))
                         .foregroundColor(multiGroupColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                     Text(multiSelectionSummary)
                         .font(.system(size: u * 0.0155))
                         .foregroundColor(.appMuted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                } else {
+                    yearMonthDropdowns(u: u)
                 }
                 Spacer(minLength: u * 0.008)
                 HStack(spacing: u * 0.012) {
@@ -652,7 +606,6 @@ struct ContentView: View {
             }
             .padding(.bottom, u * 0.012)
 
-            yearMonthDropdownBar(u: u)
             weekBar(u: u)
             if multiSelectMode {
                 multiSelectBar(u: u)

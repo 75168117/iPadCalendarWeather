@@ -250,26 +250,35 @@ enum PaperFormat: String, CaseIterable, Identifiable, Codable {
     case ruled
     case essay
     case manuscript
+    case ruledManuscript
+    case englishFourLine
+    case verticalRepublic
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .plain:      return "白纸"
-        case .dots:       return "点阵"
-        case .ruled:      return "横线"
-        case .essay:      return "作文格式"
-        case .manuscript: return "稿纸格式"
+        case .plain:            return "白纸"
+        case .dots:             return "点阵"
+        case .ruled:            return "横线"
+        case .essay:            return "作文格式"
+        case .manuscript:       return "稿纸格式"
+        case .ruledManuscript:  return "横线稿纸"
+        case .englishFourLine:  return "英文四线格"
+        case .verticalRepublic: return "民国竖笺"
         }
     }
 
     var detail: String {
         switch self {
-        case .plain:      return "纯白画布，默认格式"
-        case .dots:       return "浅灰点阵，间距 8mm"
-        case .ruled:      return "横线，行距 9mm"
-        case .essay:      return "红色田字格，每格 10mm，适合写作文"
-        case .manuscript: return "绿色方格稿纸，每格 8.5mm"
+        case .plain:            return "纯白画布，默认格式"
+        case .dots:             return "浅灰点阵，间距 8mm"
+        case .ruled:            return "横线，行距 9mm"
+        case .essay:            return "红色田字格，每格 10mm，适合写作文"
+        case .manuscript:       return "绿色方格稿纸，每格 8.5mm"
+        case .ruledManuscript:  return "绿色横线稿纸，只有横线，行距 8.5mm"
+        case .englishFourLine:  return "英文四线三格，适合英文书写练习"
+        case .verticalRepublic: return "红色竖排信笺，竖线分栏，适合竖写"
         }
     }
 }
@@ -286,11 +295,14 @@ enum PaperPatternGeometry {
     static func shapes(format: PaperFormat, widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
         guard widthMM > 1, heightMM > 1 else { return [] }
         switch format {
-        case .plain:      return []
-        case .dots:       return dotShapes(widthMM: widthMM, heightMM: heightMM)
-        case .ruled:      return ruledShapes(widthMM: widthMM, heightMM: heightMM)
-        case .essay:      return essayShapes(widthMM: widthMM, heightMM: heightMM)
-        case .manuscript: return manuscriptShapes(widthMM: widthMM, heightMM: heightMM)
+        case .plain:            return []
+        case .dots:             return dotShapes(widthMM: widthMM, heightMM: heightMM)
+        case .ruled:            return ruledShapes(widthMM: widthMM, heightMM: heightMM)
+        case .essay:            return essayShapes(widthMM: widthMM, heightMM: heightMM)
+        case .manuscript:       return manuscriptShapes(widthMM: widthMM, heightMM: heightMM)
+        case .ruledManuscript:  return ruledManuscriptShapes(widthMM: widthMM, heightMM: heightMM)
+        case .englishFourLine:  return englishFourLineShapes(widthMM: widthMM, heightMM: heightMM)
+        case .verticalRepublic: return verticalRepublicShapes(widthMM: widthMM, heightMM: heightMM)
         }
     }
 
@@ -391,6 +403,83 @@ enum PaperPatternGeometry {
                               lineWidth: 0.18, dash: [], filled: false),
             PaperPatternShape(path: border, color: green,
                               lineWidth: 0.38, dash: [], filled: false)
+        ]
+    }
+
+    /// 横线稿纸：只有绿色横线，没有竖线，行距 8.5mm
+    private static func ruledManuscriptShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        let step: CGFloat = 8.5
+        let side: CGFloat = 12
+        let top: CGFloat = 12
+        let bottom: CGFloat = 12
+        let path = CGMutablePath()
+        var y = top
+        while y <= heightMM - bottom + 0.01 {
+            path.move(to: CGPoint(x: side, y: y))
+            path.addLine(to: CGPoint(x: widthMM - side, y: y))
+            y += step
+        }
+        let green = UIColor(red: 0.10, green: 0.52, blue: 0.34, alpha: 0.62)
+        return [PaperPatternShape(path: path, color: green, lineWidth: 0.25, dash: [], filled: false)]
+    }
+
+    /// 英文四线格：每组四条横线（上下实线、中间两条虚线），组内行距 4mm、组间间隔 4mm
+    private static func englishFourLineShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        let side: CGFloat = 14
+        let top: CGFloat = 14
+        let bottom: CGFloat = 14
+        let gap: CGFloat = 4
+        let groupGap: CGFloat = 4
+        let solid = CGMutablePath()
+        let dashed = CGMutablePath()
+        var y = top
+        while y + gap * 3 <= heightMM - bottom + 0.01 {
+            for i in 0..<4 {
+                let ly = y + CGFloat(i) * gap
+                let p = (i == 0 || i == 3) ? solid : dashed
+                p.move(to: CGPoint(x: side, y: ly))
+                p.addLine(to: CGPoint(x: widthMM - side, y: ly))
+            }
+            y += gap * 3 + groupGap
+        }
+        let blue = UIColor(red: 0.36, green: 0.50, blue: 0.68, alpha: 0.65)
+        return [
+            PaperPatternShape(path: solid, color: blue, lineWidth: 0.24, dash: [], filled: false),
+            PaperPatternShape(path: dashed, color: blue.withAlphaComponent(0.45),
+                              lineWidth: 0.18, dash: [1.4, 1.2], filled: false)
+        ]
+    }
+
+    /// 民国竖笺：红色双线边框 + 竖向分栏线，栏宽约 16mm，适合竖排书写
+    private static func verticalRepublicShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        let outerInset: CGFloat = 9
+        let innerInset: CGFloat = 11.5
+        let column: CGFloat = 16
+        let lines = CGMutablePath()
+        let top = innerInset
+        let bottom = heightMM - innerInset
+        let left = innerInset
+        let right = widthMM - innerInset
+        let usable = max(0, right - left)
+        let cols = max(1, Int(usable / column))
+        let colW = usable / CGFloat(cols)
+        if cols > 1 {
+            for i in 1..<cols {
+                let x = left + CGFloat(i) * colW
+                lines.move(to: CGPoint(x: x, y: top))
+                lines.addLine(to: CGPoint(x: x, y: bottom))
+            }
+        }
+        let border = CGMutablePath()
+        border.addRect(CGRect(x: outerInset, y: outerInset,
+                              width: widthMM - outerInset * 2, height: heightMM - outerInset * 2))
+        border.addRect(CGRect(x: innerInset, y: innerInset,
+                              width: widthMM - innerInset * 2, height: heightMM - innerInset * 2))
+        let red = UIColor(red: 0.74, green: 0.24, blue: 0.20, alpha: 0.70)
+        return [
+            PaperPatternShape(path: lines, color: red.withAlphaComponent(0.55),
+                              lineWidth: 0.24, dash: [], filled: false),
+            PaperPatternShape(path: border, color: red, lineWidth: 0.30, dash: [], filled: false)
         ]
     }
 }
