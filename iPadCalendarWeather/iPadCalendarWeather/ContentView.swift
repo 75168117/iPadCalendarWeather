@@ -54,15 +54,16 @@ private struct ClockView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
             }
-            // 日期抬成加粗主视觉，日号红色点缀，星期紧随其后，全部左对齐
+            // 日期抬成加粗主视觉，日期与星期水平居中，统一深色
             HStack(alignment: .firstTextBaseline, spacing: u * 0.007) {
                 dateMD
                 Text("星期\(weekdayCN)")
                     .font(.system(size: u * 0.0165, weight: .medium))
-                    .foregroundColor(.appMuted2)
+                    .foregroundColor(.appInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
+            .frame(maxWidth: .infinity, alignment: .center)
             .padding(.top, u * 0.007)
             Text(clockLunar)
                 .font(.system(size: u * 0.014, weight: .medium))
@@ -86,7 +87,7 @@ private struct ClockView: View {
         return String(format: ":%02d", s)
     }
 
-    /// 「12月28日」：日号用红色点缀
+    /// 「12月28日」：整体墨黑
     private var dateMD: some View {
         let c = Calendar.current
         let month = c.component(.month, from: now)
@@ -97,7 +98,7 @@ private struct ClockView: View {
                 .foregroundColor(.appInk)
             Text(verbatim: "\(day)")
                 .font(.system(size: u * 0.032, weight: .bold))
-                .foregroundColor(.appRed)
+                .foregroundColor(.appInk)
             Text(verbatim: "日")
                 .font(.system(size: u * 0.032, weight: .bold))
                 .foregroundColor(.appInk)
@@ -580,7 +581,7 @@ struct ContentView: View {
                         }
                         .frame(width: u * 0.075, alignment: .leading)
                         Spacer(minLength: 0)
-                        VStack(spacing: u * 0.002) {
+                        VStack(spacing: u * 0.011) {
                             WeatherGlyph(kind: day.icon)
                                 .frame(width: u * 0.036, height: u * 0.036)
                             Text(day.text)
