@@ -14,6 +14,38 @@ enum CanvasTool: Equatable {
 
 final class FingerPanGestureRecognizer: UIPanGestureRecognizer {}
 
+// MARK: - 手写笔活动观察器（只观察 Apple Pencil 是否接触屏幕，不拦截、不取消、不延迟任何触摸）
+
+final class PencilActivityObserver: UIGestureRecognizer {
+    var onActiveChanged: ((Bool) -> Void)?
+    private var activePencils: [UITouch] = []
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        let pencils = touches.filter { $0.type == .pencil }
+        guard !pencils.isEmpty else { return }
+        let wasEmpty = activePencils.isEmpty
+        for t in pencils where !activePencils.contains(where: { $0 === t }) {
+            activePencils.append(t)
+        }
+        if wasEmpty && !activePencils.isEmpty { onActiveChanged?(true) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        removePencils(touches)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        removePencils(touches)
+    }
+
+    private func removePencils(_ touches: Set<UITouch>) {
+        let pencils = touches.filter { $0.type == .pencil }
+        guard !pencils.isEmpty else { return }
+        activePencils.removeAll { t in pencils.contains(where: { $0 === t }) }
+        if activePencils.isEmpty { onActiveChanged?(false) }
+    }
+}
+
 // MARK: - 笔的类型（圆珠笔 / 钢笔 / 铅笔 / 毛笔），每种有默认粗细，可各自调节
 
 enum PenType: String, CaseIterable, Identifiable {
@@ -99,6 +131,8 @@ struct HandwritingCanvas: UIViewRepresentable {
     let onHoldPanBegan: () -> Void
     let onHoldPanChanged: (CGSize) -> Void
     let onHoldPanEnded: () -> Void
+    /// 手写笔正在书写（含短暂停顿缓冲）状态变化：用于屏蔽手/衣服等非手写笔接触引起的拖动、缩放
+    let onPencilSuppressionChanged: (Bool) -> Void
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
@@ -108,6 +142,11 @@ struct HandwritingCanvas: UIViewRepresentable {
         view.drawing = drawing
         // 仅接受 Apple Pencil 轨迹，手掌/手指接触屏幕不产生笔迹（系统级掌拒）
         view.drawingPolicy = .pencilOnly
+        // 禁止 PKCanvasView 自身的滚动/缩放响应，避免手和衣服接触时画面被移动
+        view.isScrollEnabled = false
+        view.minimumZoomScale = 1
+        view.maximumZoomScale = 1
+        view.pinchGestureRecognizer?.isEnabled = false
         view.backgroundColor = .white
         view.isOpaque = true
         view.delegate = context.coordinator
@@ -136,6 +175,18 @@ struct HandwritingCanvas: UIViewRepresentable {
         container.addGestureRecognizer(fingerPan)
         context.coordinator.fingerPanRecognizer = fingerPan
 
+        // 观察手写笔是否接触屏幕：书写期间及短暂缓冲期内屏蔽手指/手掌/衣服的拖动、缩放响应
+        let pencilObserver = PencilActivityObserver(target: nil, action: nil)
+        pencilObserver.cancelsTouchesInView = false
+        pencilObserver.delaysTouchesBegan = false
+        pencilObserver.delaysTouchesEnded = false
+        pencilObserver.delegate = context.coordinator
+        pencilObserver.onActiveChanged = { [weak coordinator = context.coordinator] active in
+            coordinator?.setPencilActive(active)
+        }
+        container.addGestureRecognizer(pencilObserver)
+        context.coordinator.pencilObserver = pencilObserver
+
         let ready = onReady
         DispatchQueue.main.async {
             ready(view)
@@ -159,7 +210,7 @@ struct HandwritingCanvas: UIViewRepresentable {
             // 拖动模式 / 长按进入拖动时关闭画布交互，让手势作用在外层纸张上
             view.isUserInteractionEnabled = isDrawingEnabled
         }
-        let shouldEnableFingerPan = (tool != .pan)
+        let shouldEnableFingerPan = (tool != .pan) && !context.coordinator.isPencilSuppressed
         if let fingerPan = context.coordinator.fingerPanRecognizer,
            fingerPan.isEnabled != shouldEnableFingerPan {
             fingerPan.isEnabled = shouldEnableFingerPan
@@ -193,17 +244,58 @@ struct HandwritingCanvas: UIViewRepresentable {
         var appliedSignature = ""
         weak var canvasView: PKCanvasView?
         weak var fingerPanRecognizer: FingerPanGestureRecognizer?
+        weak var pencilObserver: PencilActivityObserver?
         private var panStartWindowPoint: CGPoint = .zero
+        /// 手写笔正在书写（或刚抬起处于缓冲期）：期间屏蔽手/衣服等非手写笔触摸响应
+        private(set) var isPencilSuppressed = false
+        private var pencilReleaseWork: DispatchWorkItem?
+        /// 手写笔抬笔后的缓冲时间，避免连续书写间隙手掌轻微移动误触拖动/缩放
+        private let pencilGracePeriod: TimeInterval = 0.8
 
         init(_ parent: HandwritingCanvas) {
             self.parent = parent
         }
 
-        /// 只让手指等非手写笔触摸拖动画纸；Apple Pencil（.pencil）交给 PKCanvasView 书写/擦除
+        func setPencilActive(_ active: Bool) {
+            pencilReleaseWork?.cancel()
+            pencilReleaseWork = nil
+            if active {
+                setPencilSuppressed(true)
+            } else {
+                let work = DispatchWorkItem { [weak self] in
+                    self?.setPencilSuppressed(false)
+                }
+                pencilReleaseWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + pencilGracePeriod, execute: work)
+            }
+        }
+
+        private func setPencilSuppressed(_ value: Bool) {
+            guard isPencilSuppressed != value else { return }
+            isPencilSuppressed = value
+            let shouldEnableFingerPan = (parent.tool != .pan) && !value
+            if let fingerPan = fingerPanRecognizer {
+                if value {
+                    // 若手指正拖着纸张，立即中断，避免写字时纸张被手/衣服带走
+                    let wasActive = fingerPan.state == .began || fingerPan.state == .changed
+                    fingerPan.isEnabled = false
+                    if wasActive { parent.onHoldPanEnded() }
+                } else if fingerPan.isEnabled != shouldEnableFingerPan {
+                    fingerPan.isEnabled = shouldEnableFingerPan
+                }
+            }
+            let notify = parent.onPencilSuppressionChanged
+            DispatchQueue.main.async {
+                notify(value)
+            }
+        }
+
+        /// 只让手指等非手写笔触摸拖动画纸；手写笔书写期间屏蔽手指/手掌/衣服
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldReceive touch: UITouch) -> Bool {
             if gestureRecognizer is FingerPanGestureRecognizer {
-                return touch.type != .pencil
+                guard touch.type != .pencil else { return false }
+                return !isPencilSuppressed
             }
             return true
         }
@@ -622,6 +714,8 @@ struct HandwritingView: View {
     /// 手指捏合缩放倍数（1 = 默认按纸张真实尺寸/适配尺寸）
     @State private var zoomScale: CGFloat = 1
     @State private var zoomStart: CGFloat = 1
+    /// 手写笔正在书写（含短暂抬笔缓冲）：期间屏蔽手/衣服等非手写笔接触引起的缩放和拖动
+    @State private var isPencilSuppressed = false
 
     /// 逻辑画布宽度固定 480，高度按纸张实际宽高比换算；所有手写文件共用这套坐标
     private let logicalWidth: CGFloat = 480
@@ -688,6 +782,7 @@ struct HandwritingView: View {
     private var magnifyGesture: some Gesture {
         MagnificationGesture()
             .onChanged { value in
+                guard !isPencilSuppressed else { return }
                 zoomScale = min(max(zoomStart * value, 0.35), 4.0)
             }
             .onEnded { value in
@@ -782,8 +877,8 @@ struct HandwritingView: View {
             .contentShape(Rectangle())
             .gesture(panGesture(viewport: CGSize(width: vw, height: vh),
                                 paper: CGSize(width: paperW, height: paperH)),
-                     including: tool == .pan ? .all : .none)
-            .simultaneousGesture(magnifyGesture)
+                     including: (tool == .pan && !isPencilSuppressed) ? .all : .none)
+            .simultaneousGesture(magnifyGesture, including: isPencilSuppressed ? .none : .all)
             .onAppear {
                 // 打开手写文件时，无论横屏还是竖屏都从纸张最开始（左上角）显示
                 resetToStart(viewport: CGSize(width: vw, height: vh))
@@ -799,6 +894,12 @@ struct HandwritingView: View {
             .onChange(of: tool) { newValue in
                 // 切换工具时若拖动中，结束时保持当前位置
                 if newValue != .pan { dragStartOffset = panOffset }
+            }
+            .onChange(of: isPencilSuppressed) { suppressed in
+                if !suppressed {
+                    zoomStart = zoomScale
+                    dragStartOffset = panOffset
+                }
             }
         }
     }
@@ -1041,6 +1142,11 @@ struct HandwritingView: View {
                               onHoldPanEnded: {
                                   dragStartOffset = panOffset
                                   isHoldDragging = false
+                              },
+                              onPencilSuppressionChanged: { suppressed in
+                                  if isPencilSuppressed != suppressed {
+                                      isPencilSuppressed = suppressed
+                                  }
                               })
                 .frame(width: canvasSize.width, height: canvasSize.height)
             PaperPatternView(format: paperFormat,
