@@ -594,6 +594,7 @@ struct ContentView: View {
                                 .minimumScaleFactor(0.75)
                         }
                         .frame(width: u * 0.110, alignment: .center)
+                        .offset(y: u * 0.006)
                         Spacer(minLength: 0)
                         Text(verbatim: "\(day.high)/\(day.low)°C")
                             .font(.system(size: u * 0.019, weight: .medium))
@@ -602,7 +603,7 @@ struct ContentView: View {
                             .minimumScaleFactor(0.8)
                             .frame(width: u * 0.095, alignment: .trailing)
                     }
-                    .frame(height: u * 0.084)
+                    .frame(height: u * 0.090)
                     if idx < store.weather.days.count - 1 {
                         Rectangle().fill(Color.appLine).frame(height: 1)
                     }
