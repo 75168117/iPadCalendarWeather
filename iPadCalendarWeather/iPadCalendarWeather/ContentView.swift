@@ -556,29 +556,49 @@ struct ContentView: View {
             }
             .padding(.bottom, u * 0.006)
 
-            // 今天 / 明天 / 后天（紧凑三行，高度变小，为下方快捷入口腾出空间）
+            // 今天 / 明天 / 后天：左「星期 + 日期」、中「图标 + 天气」、右「高/低°C」，行高加大
             VStack(spacing: 0) {
                 ForEach(store.weather.days.indices, id: \.self) { idx in
                     let day = store.weather.days[idx]
-                    HStack(spacing: u * 0.010) {
-                        Text(day.name)
-                            .font(.system(size: u * 0.014))
-                            .foregroundColor(.appMuted)
-                            .frame(width: u * 0.046, alignment: .leading)
-                        WeatherGlyph(kind: day.icon)
-                            .frame(width: u * 0.040, height: u * 0.040)
-                        Text("\(day.low)°/\(day.high)°")
-                            .font(.system(size: u * 0.014))
-                            .foregroundColor(.appMuted2)
-                            .lineLimit(1)
+                    let cal = Calendar.current
+                    let fDate = cal.date(byAdding: .day, value: idx, to: Date()) ?? Date()
+                    let month = cal.component(.month, from: fDate)
+                    let dayOfMonth = cal.component(.day, from: fDate)
+                    let wd = cal.component(.weekday, from: fDate)
+                    let weekName = ["日", "一", "二", "三", "四", "五", "六"][wd - 1]
+                    let dayTitle = idx == 0 ? "今天" : "周\(weekName)"
+                    HStack(alignment: .center, spacing: u * 0.008) {
+                        VStack(alignment: .leading, spacing: u * 0.002) {
+                            Text(dayTitle)
+                                .font(.system(size: u * 0.020, weight: .semibold))
+                                .foregroundColor(.appInk)
+                                .lineLimit(1)
+                            Text(verbatim: "\(month)/\(dayOfMonth)")
+                                .font(.system(size: u * 0.0125))
+                                .foregroundColor(.appMuted)
+                                .lineLimit(1)
+                        }
+                        .frame(width: u * 0.075, alignment: .leading)
                         Spacer(minLength: 0)
-                        Text(day.text)
-                            .font(.system(size: u * 0.0125))
-                            .foregroundColor(.appMuted)
+                        VStack(spacing: u * 0.002) {
+                            WeatherGlyph(kind: day.icon)
+                                .frame(width: u * 0.036, height: u * 0.036)
+                            Text(day.text)
+                                .font(.system(size: u * 0.0125))
+                                .foregroundColor(.appMuted2)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .frame(width: u * 0.110, alignment: .center)
+                        Spacer(minLength: 0)
+                        Text(verbatim: "\(day.high)/\(day.low)°C")
+                            .font(.system(size: u * 0.019, weight: .medium))
+                            .foregroundColor(.appInk)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .minimumScaleFactor(0.8)
+                            .frame(width: u * 0.095, alignment: .trailing)
                     }
-                    .frame(height: u * 0.058)
+                    .frame(height: u * 0.084)
                     if idx < store.weather.days.count - 1 {
                         Rectangle().fill(Color.appLine).frame(height: 1)
                     }
