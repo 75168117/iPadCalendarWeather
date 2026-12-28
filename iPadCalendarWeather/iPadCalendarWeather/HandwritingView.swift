@@ -347,7 +347,6 @@ enum PaperFormat: String, CaseIterable, Identifiable, Codable {
     case verticalRepublic
     case redCopybook
     case redDoubleRuled
-    case travelReimbursement
 
     var id: String { rawValue }
 
@@ -363,7 +362,6 @@ enum PaperFormat: String, CaseIterable, Identifiable, Codable {
         case .verticalRepublic:    return "民国竖笺"
         case .redCopybook:         return "红色练字本"
         case .redDoubleRuled:      return "红色双线稿"
-        case .travelReimbursement: return "差旅报销单"
         }
     }
 
@@ -379,7 +377,6 @@ enum PaperFormat: String, CaseIterable, Identifiable, Codable {
         case .verticalRepublic:    return "红色竖排信笺，竖线分栏，适合竖写"
         case .redCopybook:         return "红色方格 + 双线红框，练字本"
         case .redDoubleRuled:      return "红色双横线信稿，含年月日/页码"
-        case .travelReimbursement: return "青绿色差旅费报销单空白表格"
         }
     }
 }
@@ -392,7 +389,7 @@ struct PaperPatternShape {
     let filled: Bool
 }
 
-/// 印刷文字（双线稿页脚、差旅报销单表头等），坐标单位毫米，y 为基线
+/// 印刷文字（双线稿页脚等），坐标单位毫米，y 为基线
 struct PaperPatternText {
     let text: String
     let x: CGFloat
@@ -417,7 +414,6 @@ enum PaperPatternGeometry {
         case .verticalRepublic:    return verticalRepublicShapes(widthMM: widthMM, heightMM: heightMM)
         case .redCopybook:         return redCopybookShapes(widthMM: widthMM, heightMM: heightMM)
         case .redDoubleRuled:      return redDoubleRuledShapes(widthMM: widthMM, heightMM: heightMM)
-        case .travelReimbursement: return travelReimbursementShapes(widthMM: widthMM, heightMM: heightMM)
         }
     }
 
@@ -426,7 +422,6 @@ enum PaperPatternGeometry {
         guard widthMM > 1, heightMM > 1 else { return [] }
         switch format {
         case .redDoubleRuled:      return redDoubleRuledTexts(widthMM: widthMM, heightMM: heightMM)
-        case .travelReimbursement: return travelReimbursementTexts(widthMM: widthMM, heightMM: heightMM)
         default:                   return []
         }
     }
@@ -684,249 +679,6 @@ enum PaperPatternGeometry {
         ]
     }
 
-    /// 差旅费报销单布局（框线与文字共用，保证完全对齐；按参考单据的比例适配任意纸张尺寸）
-    private struct TravelFormLayout {
-        let m: CGFloat
-        let L: CGFloat
-        let R: CGFloat
-        let W: CGFloat
-        let yTitle: CGFloat
-        let yName: CGFloat
-        let yTableTop: CGFloat
-        let yH1: CGFloat
-        let yH2: CGFloat
-        let yH3: CGFloat
-        let yTableBottom: CGFloat
-        let yCapital: CGFloat
-        let yBorrow: CGFloat
-        let yReason: CGFloat
-        let ySign: CGFloat
-        let colX: [CGFloat]      // 24 个细列的 25 条边界
-        let colRatios: [CGFloat]
-
-        static let ratios: [CGFloat] = [
-            1.0, 1.0, 0.85, 1.0, 1.0, 0.85,   // 0..5 起止日期：起(月日时) 止(月日时)
-            1.0,                                // 6 共计天数
-            1.7,                                // 7 起讫地点
-            1.0,                                // 8 中途停车
-            1.0, 1.0, 1.35,                     // 9..11 伙食补助：天数/标准/金额
-            1.0, 1.0, 1.35,                     // 12..14 住宿补助：天数/标准/金额
-            1.0, 1.0, 1.0, 1.0, 1.0, 1.1, 1.1, // 15..21 车船杂支费：火车费/汽车费/船费/飞机费/住宿费/市内交通费/杂支费
-            1.4,                                // 22 合计金额
-            0.95                                // 23 附件
-        ]
-
-        init(widthMM: CGFloat, heightMM: CGFloat) {
-            let m = widthMM * 0.030
-            self.m = m
-            self.L = m
-            self.R = widthMM - m
-            self.W = R - L
-            self.colRatios = Self.ratios
-            let total = Self.ratios.reduce(0, +)
-            var acc: CGFloat = 0
-            var xs: [CGFloat] = [L]
-            for r in Self.ratios {
-                acc += r / total
-                xs.append(L + W * acc)
-            }
-            self.colX = xs
-
-            self.yTitle = heightMM * 0.075
-            self.yName = heightMM * 0.140
-            self.yTableTop = heightMM * 0.140
-            let headerH = heightMM * 0.105
-            self.yH1 = yTableTop + headerH * 0.34
-            self.yH2 = yTableTop + headerH * 0.67
-            self.yH3 = yTableTop + headerH
-            self.yTableBottom = heightMM * 0.700
-            self.yCapital = heightMM * 0.765
-            self.yBorrow = heightMM * 0.825
-            self.yReason = heightMM * 0.900
-            self.ySign = heightMM * 0.965
-        }
-
-        func colMid(_ i: Int) -> CGFloat { (colX[i] + colX[i + 1]) / 2 }
-        func spanMid(_ from: Int, _ to: Int) -> CGFloat { (colX[from] + colX[to + 1]) / 2 }
-    }
-
-    /// 差旅报销单：按参考单据还原的青绿色空白表格（去掉全部手写内容）
-    private static func travelReimbursementShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
-        let teal = UIColor(red: 0.03, green: 0.49, blue: 0.45, alpha: 0.85)
-        let tealSoft = UIColor(red: 0.03, green: 0.49, blue: 0.45, alpha: 0.60)
-        let ly = TravelFormLayout(widthMM: widthMM, heightMM: heightMM)
-        let L = ly.L, R = ly.R, W = ly.W
-        let border = CGMutablePath()
-        let inner = CGMutablePath()
-
-        // 主表格外框（从姓名行下沿到出差事由行下沿）
-        border.addRect(CGRect(x: L, y: ly.yTableTop, width: W, height: ly.yReason - ly.yTableTop))
-        // 标题下划线
-        border.move(to: CGPoint(x: W * 0.35, y: ly.yTitle + heightMM * 0.012))
-        border.addLine(to: CGPoint(x: W * 0.65, y: ly.yTitle + heightMM * 0.012))
-
-        // 横行：三层表头 + 明细行 + 汇总行
-        for y in [ly.yH1, ly.yH2, ly.yH3, ly.yCapital, ly.yBorrow, ly.yReason] {
-            inner.move(to: CGPoint(x: L, y: y)); inner.addLine(to: CGPoint(x: R, y: y))
-        }
-        let dataRows = 6
-        for r in 1...dataRows {
-            let yy = ly.yH3 + (ly.yTableBottom - ly.yH3) * CGFloat(r) / CGFloat(dataRows)
-            inner.move(to: CGPoint(x: L, y: yy)); inner.addLine(to: CGPoint(x: R, y: yy))
-        }
-        inner.move(to: CGPoint(x: L, y: ly.yTableBottom)); inner.addLine(to: CGPoint(x: R, y: ly.yTableBottom))
-
-        // 竖列：所有细列从第二层表头下沿(yH2)贯通到底；第一层表头只画分组边界
-        for i in 1..<ly.colX.count - 1 {
-            let xx = ly.colX[i]
-            inner.move(to: CGPoint(x: xx, y: ly.yH2))
-            inner.addLine(to: CGPoint(x: xx, y: ly.yTableBottom))
-        }
-        // 第一层表头分组竖线（起止日期0..5 / 共计天数6 / 起讫地点7 / 中途停车8 / 补助费9..14 / 车船杂支费15..21 / 合计22 / 附件23）
-        for idx in [0, 6, 7, 8, 9, 15, 22, 23, 24] {
-            let xx = ly.colX[idx]
-            inner.move(to: CGPoint(x: xx, y: ly.yTableTop))
-            inner.addLine(to: CGPoint(x: xx, y: ly.yH2))
-        }
-        // 第一层补助费下再分伙食补助/住宿补助
-        inner.move(to: CGPoint(x: ly.colX[12], y: ly.yH1))
-        inner.addLine(to: CGPoint(x: ly.colX[12], y: ly.yH2))
-        // 第二层「起 / 止」分组（0..2 / 3..5）
-        inner.move(to: CGPoint(x: ly.colX[3], y: ly.yH1))
-        inner.addLine(to: CGPoint(x: ly.colX[3], y: ly.yH2))
-
-        // 填写下划线：姓名、职别、日期、原借旅费/报销/剩余交回、合计大写、签字
-        let underline = CGMutablePath()
-        func ul(_ x1: CGFloat, _ x2: CGFloat, _ y: CGFloat) {
-            underline.move(to: CGPoint(x: x1, y: y)); underline.addLine(to: CGPoint(x: x2, y: y))
-        }
-        let nameY = ly.yName - heightMM * 0.008
-        ul(L + widthMM * 0.07, L + W * 0.34, nameY)     // 姓名
-        ul(L + W * 0.42, L + W * 0.62, nameY)           // 职别
-        ul(L + W * 0.74, L + W * 0.80, nameY)           // 年
-        ul(L + W * 0.84, L + W * 0.88, nameY)           // 月
-        ul(L + W * 0.92, R, nameY)                      // 日
-        ul(L + W * 0.26, R - widthMM * 0.02, ly.yCapital - heightMM * 0.010) // 大写金额填写线
-        ul(L + widthMM * 0.13, L + W * 0.30, ly.yBorrow - heightMM * 0.008)  // 原借旅费
-        ul(L + W * 0.46, L + W * 0.60, ly.yBorrow - heightMM * 0.008)        // 报销
-        ul(L + W * 0.72, L + W * 0.90, ly.yBorrow - heightMM * 0.008)        // 剩余交回
-        let signY = ly.ySign - heightMM * 0.010
-        ul(L + widthMM * 0.09, L + W * 0.30, signY)     // 主管
-        ul(L + W * 0.38, L + W * 0.60, signY)           // 会计
-        ul(L + W * 0.74, R, signY)                      // 出差人签名盖章
-
-        // 左上角条形码（装饰性竖条）
-        let barcode = CGMutablePath()
-        let bx = L + widthMM * 0.01
-        let bw = widthMM * 0.095
-        let bh = heightMM * 0.055
-        let by = heightMM * 0.010
-        var x = bx
-        var i = 0
-        while x < bx + bw - 0.4 {
-            let w: CGFloat = (i % 3 == 0) ? 0.9 : 0.45
-            barcode.addRect(CGRect(x: x, y: by, width: min(w, bx + bw - x), height: bh))
-            x += w + ((i % 2 == 0) ? 0.55 : 0.85)
-            i += 1
-        }
-
-        return [
-            PaperPatternShape(path: border, color: teal, lineWidth: 0.42, dash: [], filled: false),
-            PaperPatternShape(path: inner, color: tealSoft, lineWidth: 0.24, dash: [], filled: false),
-            PaperPatternShape(path: underline, color: tealSoft, lineWidth: 0.22, dash: [], filled: false),
-            PaperPatternShape(path: barcode, color: teal, lineWidth: 0, dash: [], filled: true)
-        ]
-    }
-
-    private static func travelReimbursementTexts(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternText] {
-        let teal = UIColor(red: 0.02, green: 0.46, blue: 0.42, alpha: 0.95)
-        let ly = TravelFormLayout(widthMM: widthMM, heightMM: heightMM)
-        let L = ly.L, W = ly.W
-        let fTitle = max(4.5, widthMM * 0.042)
-        let fHead = max(2.4, widthMM * 0.0135)
-        let fCell = max(2.0, widthMM * 0.0105)
-        let fSmall = max(1.8, widthMM * 0.0095)
-
-        func add(_ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat,
-                 _ align: NSTextAlignment = .center, _ bold: Bool = false) -> PaperPatternText {
-            PaperPatternText(text: text, x: x, y: y, fontSize: size, color: teal, align: align, bold: bold)
-        }
-
-        var t: [PaperPatternText] = []
-        // 标题、编号、姓名行
-        t.append(add("差 旅 费 报 销 单", W * 0.5, ly.yTitle, fTitle, .center, true))
-        t.append(add("编号：0633", L + W * 0.115, ly.yTitle - heightMM * 0.018, fSmall, .center, false))
-        let nameY = ly.yName - heightMM * 0.008 + fHead * 0.28
-        t.append(add("姓名：", L + 1, nameY, fHead, .left))
-        t.append(add("职别：", L + W * 0.36, nameY, fHead, .left))
-        t.append(add("2026 年", L + W * 0.68, nameY, fHead, .left))
-        t.append(add("月", L + W * 0.815, nameY, fHead, .left))
-        t.append(add("日", L + W * 0.895, nameY, fHead, .left))
-
-        // 第一层表头
-        let h1: [(Int, Int, String)] = [
-            (0, 5, "起 止 日 期"), (6, 6, "共计\n天数"), (7, 7, "起讫地点"),
-            (8, 8, "中途\n停车"), (9, 14, "补 助 费"), (15, 21, "车 船 杂 支 费"),
-            (22, 22, "合计"), (23, 23, "附件")
-        ]
-        let y1 = (ly.yTableTop + ly.yH1) / 2 + fCell * 0.30
-        for (a, b, s) in h1 {
-            for (k, line) in s.split(separator: "\n").enumerated() {
-                let yy = y1 - CGFloat(k) * fCell * 1.05
-                t.append(add(String(line), ly.spanMid(a, b), yy, fCell, .center, true))
-            }
-        }
-        // 第二层表头：起/止、伙食补助/住宿补助
-        let y2 = (ly.yH1 + ly.yH2) / 2 + fSmall * 0.30
-        t.append(add("起", ly.spanMid(0, 2), y2, fSmall, .center, true))
-        t.append(add("止", ly.spanMid(3, 5), y2, fSmall, .center, true))
-        t.append(add("伙食补助", ly.spanMid(9, 11), y2, fSmall, .center, true))
-        t.append(add("住宿补助", ly.spanMid(12, 14), y2, fSmall, .center, true))
-        // 第三层表头：月日时 / 天数标准金额 / 各费用项
-        let y3 = (ly.yH2 + ly.yH3) / 2 + fSmall * 0.30
-        let sub: [(Int, String)] = [
-            (0, "月"), (1, "日"), (2, "时"), (3, "月"), (4, "日"), (5, "时"),
-            (6, "天数"), (7, "天数"), (8, "天数"),
-            (9, "天数"), (10, "标准"), (11, "金额"),
-            (12, "天数"), (13, "标准"), (14, "金额"),
-            (15, "火车费"), (16, "汽车费"), (17, "船费"), (18, "飞机费"),
-            (19, "住宿费"), (20, "市内交通费"), (21, "杂支费"),
-            (22, "金额"), (23, "张")
-        ]
-        for (i, s) in sub {
-            t.append(add(s, ly.colMid(i), y3, fSmall, .center, false))
-        }
-
-        // 汇总行文字
-        let capY = ly.yCapital - heightMM * 0.010 + fHead * 0.28
-        t.append(add("合计人民币（大写）：", L + 1, capY, fHead, .left))
-        t.append(add("佰", L + W * 0.30, capY, fSmall))
-        t.append(add("拾", L + W * 0.39, capY, fSmall))
-        t.append(add("万", L + W * 0.48, capY, fSmall))
-        t.append(add("仟", L + W * 0.57, capY, fSmall))
-        t.append(add("佰", L + W * 0.66, capY, fSmall))
-        t.append(add("拾", L + W * 0.75, capY, fSmall))
-        t.append(add("元", L + W * 0.84, capY, fSmall))
-        t.append(add("角", L + W * 0.90, capY, fSmall))
-        t.append(add("分", L + W * 0.955, capY, fSmall))
-
-        let borrowY = ly.yBorrow - heightMM * 0.008 + fHead * 0.28
-        t.append(add("原借旅费", L + 1, borrowY, fHead, .left))
-        t.append(add("元", L + W * 0.31, borrowY, fHead, .left))
-        t.append(add("报销", L + W * 0.38, borrowY, fHead, .left))
-        t.append(add("元", L + W * 0.61, borrowY, fHead, .left))
-        t.append(add("剩余交回", L + W * 0.64, borrowY, fHead, .left))
-        t.append(add("元", L + W * 0.91, borrowY, fHead, .left))
-
-        let reasonY = (ly.yBorrow + ly.yReason) / 2 + fHead * 0.28
-        t.append(add("出差事由：", L + 1, reasonY, fHead, .left))
-
-        let signY = ly.ySign - heightMM * 0.010 + fHead * 0.28
-        t.append(add("主管：", L + 1, signY, fHead, .left))
-        t.append(add("会计：", L + W * 0.32, signY, fHead, .left))
-        t.append(add("出差人员签名盖章：", L + W * 0.65, signY, fHead, .left))
-        return t
-    }
 }
 
 /// SwiftUI 画布格式底纹（铺在手写画布下面，不参与点击）
@@ -954,7 +706,7 @@ struct PaperPatternView: View {
                                                       dash: shape.dash.map { $0 * p }))
                 }
             }
-            // 印刷文字（双线稿页脚、差旅报销单表头）
+            // 印刷文字（双线稿页脚）
             for item in PaperPatternGeometry.texts(format: format, widthMM: widthMM, heightMM: heightMM) {
                 let fs = max(3, item.fontSize * p)
                 let anchor: UnitPoint
