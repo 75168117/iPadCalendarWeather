@@ -345,32 +345,41 @@ enum PaperFormat: String, CaseIterable, Identifiable, Codable {
     case ruledManuscript
     case englishFourLine
     case verticalRepublic
+    case redCopybook
+    case redDoubleRuled
+    case travelReimbursement
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .plain:            return "白纸"
-        case .dots:             return "点阵"
-        case .ruled:            return "横线"
-        case .essay:            return "作文格式"
-        case .manuscript:       return "稿纸格式"
-        case .ruledManuscript:  return "横线稿纸"
-        case .englishFourLine:  return "英文四线格"
-        case .verticalRepublic: return "民国竖笺"
+        case .plain:               return "白纸"
+        case .dots:                return "点阵"
+        case .ruled:               return "横线"
+        case .essay:               return "作文格式"
+        case .manuscript:          return "稿纸格式"
+        case .ruledManuscript:     return "横线稿纸"
+        case .englishFourLine:     return "英文四线格"
+        case .verticalRepublic:    return "民国竖笺"
+        case .redCopybook:         return "红色练字本"
+        case .redDoubleRuled:      return "红色双线稿"
+        case .travelReimbursement: return "差旅报销单"
         }
     }
 
     var detail: String {
         switch self {
-        case .plain:            return "纯白画布，默认格式"
-        case .dots:             return "浅灰点阵，间距 8mm"
-        case .ruled:            return "横线，行距 9mm"
-        case .essay:            return "红色田字格，每格 10mm，适合写作文"
-        case .manuscript:       return "绿色方格稿纸，每格 8.5mm"
-        case .ruledManuscript:  return "绿色横线稿纸，只有横线，行距 8.5mm"
-        case .englishFourLine:  return "英文四线三格，适合英文书写练习"
-        case .verticalRepublic: return "红色竖排信笺，竖线分栏，适合竖写"
+        case .plain:               return "纯白画布，默认格式"
+        case .dots:                return "浅灰点阵，间距 8mm"
+        case .ruled:               return "横线，行距 9mm"
+        case .essay:               return "红色田字格，每格 10mm，适合写作文"
+        case .manuscript:          return "绿色方格稿纸，每格 8.5mm"
+        case .ruledManuscript:     return "绿色横线稿纸，只有横线，行距 8.5mm"
+        case .englishFourLine:     return "英文四线三格，适合英文书写练习"
+        case .verticalRepublic:    return "红色竖排信笺，竖线分栏，适合竖写"
+        case .redCopybook:         return "红色方格 + 双线红框，练字本"
+        case .redDoubleRuled:      return "红色双横线信稿，含年月日/页码"
+        case .travelReimbursement: return "青绿色差旅费报销单空白表格"
         }
     }
 }
@@ -383,18 +392,42 @@ struct PaperPatternShape {
     let filled: Bool
 }
 
+/// 印刷文字（双线稿页脚、差旅报销单表头等），坐标单位毫米，y 为基线
+struct PaperPatternText {
+    let text: String
+    let x: CGFloat
+    let y: CGFloat
+    let fontSize: CGFloat    // 毫米
+    let color: UIColor
+    let align: NSTextAlignment
+    let bold: Bool
+}
+
 enum PaperPatternGeometry {
     static func shapes(format: PaperFormat, widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
         guard widthMM > 1, heightMM > 1 else { return [] }
         switch format {
-        case .plain:            return []
-        case .dots:             return dotShapes(widthMM: widthMM, heightMM: heightMM)
-        case .ruled:            return ruledShapes(widthMM: widthMM, heightMM: heightMM)
-        case .essay:            return essayShapes(widthMM: widthMM, heightMM: heightMM)
-        case .manuscript:       return manuscriptShapes(widthMM: widthMM, heightMM: heightMM)
-        case .ruledManuscript:  return ruledManuscriptShapes(widthMM: widthMM, heightMM: heightMM)
-        case .englishFourLine:  return englishFourLineShapes(widthMM: widthMM, heightMM: heightMM)
-        case .verticalRepublic: return verticalRepublicShapes(widthMM: widthMM, heightMM: heightMM)
+        case .plain:               return []
+        case .dots:                return dotShapes(widthMM: widthMM, heightMM: heightMM)
+        case .ruled:               return ruledShapes(widthMM: widthMM, heightMM: heightMM)
+        case .essay:               return essayShapes(widthMM: widthMM, heightMM: heightMM)
+        case .manuscript:          return manuscriptShapes(widthMM: widthMM, heightMM: heightMM)
+        case .ruledManuscript:     return ruledManuscriptShapes(widthMM: widthMM, heightMM: heightMM)
+        case .englishFourLine:     return englishFourLineShapes(widthMM: widthMM, heightMM: heightMM)
+        case .verticalRepublic:    return verticalRepublicShapes(widthMM: widthMM, heightMM: heightMM)
+        case .redCopybook:         return redCopybookShapes(widthMM: widthMM, heightMM: heightMM)
+        case .redDoubleRuled:      return redDoubleRuledShapes(widthMM: widthMM, heightMM: heightMM)
+        case .travelReimbursement: return travelReimbursementShapes(widthMM: widthMM, heightMM: heightMM)
+        }
+    }
+
+    /// 印刷文字（不参与手写，只作底纹）
+    static func texts(format: PaperFormat, widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternText] {
+        guard widthMM > 1, heightMM > 1 else { return [] }
+        switch format {
+        case .redDoubleRuled:      return redDoubleRuledTexts(widthMM: widthMM, heightMM: heightMM)
+        case .travelReimbursement: return travelReimbursementTexts(widthMM: widthMM, heightMM: heightMM)
+        default:                   return []
         }
     }
 
@@ -574,6 +607,220 @@ enum PaperPatternGeometry {
             PaperPatternShape(path: border, color: red, lineWidth: 0.30, dash: [], filled: false)
         ]
     }
+
+    /// 红色练字本：红色方格 + 四周双线红框（参考图：方格练字纸）
+    private static func redCopybookShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        let cell: CGFloat = 12
+        let outerInset: CGFloat = 7
+        let innerInset: CGFloat = 9.5
+        let red = UIColor(red: 0.90, green: 0.28, blue: 0.28, alpha: 0.62)
+        let frameRed = UIColor(red: 0.92, green: 0.24, blue: 0.24, alpha: 0.85)
+
+        // 方格：从内框开始铺满
+        let grid = CGMutablePath()
+        let left = innerInset
+        let right = widthMM - innerInset
+        let top = innerInset
+        let bottom = heightMM - innerInset
+        var x = left
+        while x <= right + 0.01 {
+            grid.move(to: CGPoint(x: x, y: top))
+            grid.addLine(to: CGPoint(x: x, y: bottom))
+            x += cell
+        }
+        var y = top
+        while y <= bottom + 0.01 {
+            grid.move(to: CGPoint(x: left, y: y))
+            grid.addLine(to: CGPoint(x: right, y: y))
+            y += cell
+        }
+
+        // 双线红框
+        let frame = CGMutablePath()
+        frame.addRect(CGRect(x: outerInset, y: outerInset,
+                             width: widthMM - outerInset * 2, height: heightMM - outerInset * 2))
+        frame.addRect(CGRect(x: innerInset, y: innerInset,
+                             width: widthMM - innerInset * 2, height: heightMM - innerInset * 2))
+        return [
+            PaperPatternShape(path: grid, color: red, lineWidth: 0.22, dash: [], filled: false),
+            PaperPatternShape(path: frame, color: frameRed, lineWidth: 0.38, dash: [], filled: false)
+        ]
+    }
+
+    /// 红色双线稿：红色双横线（每两行一组：一条实线 + 一条浅线），底部留页脚区
+    private static func redDoubleRuledShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        let side: CGFloat = 12
+        let top: CGFloat = 16
+        let footerReserve: CGFloat = 18
+        let groupStep: CGFloat = 12      // 每组两行之间的间距
+        let pairGap: CGFloat = 3.5       // 组内两条线的距离
+        let main = CGMutablePath()
+        let soft = CGMutablePath()
+        var y = top
+        while y + pairGap <= heightMM - footerReserve + 0.01 {
+            main.move(to: CGPoint(x: side, y: y))
+            main.addLine(to: CGPoint(x: widthMM - side, y: y))
+            soft.move(to: CGPoint(x: side, y: y + pairGap))
+            soft.addLine(to: CGPoint(x: widthMM - side, y: y + pairGap))
+            y += groupStep
+        }
+        let red = UIColor(red: 0.86, green: 0.30, blue: 0.34, alpha: 0.78)
+        return [
+            PaperPatternShape(path: main, color: red, lineWidth: 0.30, dash: [], filled: false),
+            PaperPatternShape(path: soft, color: red.withAlphaComponent(0.45),
+                              lineWidth: 0.18, dash: [], filled: false)
+        ]
+    }
+
+    private static func redDoubleRuledTexts(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternText] {
+        let side: CGFloat = 12
+        let y = heightMM - 8
+        let red = UIColor(red: 0.86, green: 0.30, blue: 0.34, alpha: 0.85)
+        return [
+            PaperPatternText(text: "年      月      日", x: side, y: y,
+                             fontSize: 3.6, color: red, align: .left, bold: false),
+            PaperPatternText(text: "第      页", x: widthMM - side, y: y,
+                             fontSize: 3.6, color: red, align: .right, bold: false)
+        ]
+    }
+
+    /// 差旅报销单：青绿色空白表格（去掉手写内容，仅保留印刷框线与栏目文字）
+    private static func travelReimbursementShapes(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternShape] {
+        let teal = UIColor(red: 0.02, green: 0.50, blue: 0.47, alpha: 0.80)
+        let tealSoft = UIColor(red: 0.02, green: 0.50, blue: 0.47, alpha: 0.55)
+        let m: CGFloat = 10                       // 外边距
+        let L = m
+        let R = widthMM - m
+        let W = R - L
+        let border = CGMutablePath()
+        let inner = CGMutablePath()
+        border.addRect(CGRect(x: L, y: m, width: W, height: heightMM - m * 2))
+
+        // 按高度比例分配各区块（纵向：标题 → 姓名行 → 明细表 → 金额行 → 事由行 → 签字行）
+        let yTitle = m + heightMM * 0.11
+        let yName = m + heightMM * 0.17
+        let yTableTop = m + heightMM * 0.22
+        let tableH = heightMM * 0.42
+        let yTableBottom = yTableTop + tableH
+        let yAmount1 = m + heightMM * 0.70
+        let yAmount2 = m + heightMM * 0.76
+        let yReason = m + heightMM * 0.83
+        let ySign = m + heightMM * 0.90
+
+        // 标题下分隔虚线 & 各横行
+        inner.move(to: CGPoint(x: L, y: yName)); inner.addLine(to: CGPoint(x: R, y: yName))
+        inner.move(to: CGPoint(x: L, y: yTableTop)); inner.addLine(to: CGPoint(x: R, y: yTableTop))
+        inner.move(to: CGPoint(x: L, y: yTableBottom)); inner.addLine(to: CGPoint(x: R, y: yTableBottom))
+        inner.move(to: CGPoint(x: L, y: yAmount1)); inner.addLine(to: CGPoint(x: R, y: yAmount1))
+        inner.move(to: CGPoint(x: L, y: yAmount2)); inner.addLine(to: CGPoint(x: R, y: yAmount2))
+        inner.move(to: CGPoint(x: L, y: yReason)); inner.addLine(to: CGPoint(x: R, y: yReason))
+        inner.move(to: CGPoint(x: L, y: ySign)); inner.addLine(to: CGPoint(x: R, y: ySign))
+
+        // 明细表：表头 + 6 行，纵向 5 列
+        let headerRowH = tableH * 0.30
+        let dataRows = 6
+        let ySubHeader = yTableTop + headerRowH * 0.5
+        inner.move(to: CGPoint(x: L, y: ySubHeader)); inner.addLine(to: CGPoint(x: R, y: ySubHeader))
+        for r in 1...dataRows {
+            let yy = yTableTop + headerRowH + (tableH - headerRowH) * CGFloat(r) / CGFloat(dataRows)
+            inner.move(to: CGPoint(x: L, y: yy)); inner.addLine(to: CGPoint(x: R, y: yy))
+        }
+        let colRatios: [CGFloat] = [0.16, 0.19, 0.17, 0.17, 0.17, 0.14]
+        var acc: CGFloat = 0
+        for ratio in colRatios.dropLast() {
+            acc += ratio
+            let xx = L + W * acc
+            inner.move(to: CGPoint(x: xx, y: yTableTop))
+            inner.addLine(to: CGPoint(x: xx, y: yTableBottom))
+        }
+        // 表头第三列起再分「天数/标准/金额」示意竖线（细分到列内）
+        let subCols = [0.16, 0.19, 0.17, 0.17, 0.17]
+        var sx: CGFloat = 0
+        for (i, ratio) in subCols.enumerated() {
+            sx += ratio
+            if i >= 2 {
+                let xx = L + W * sx
+                inner.move(to: CGPoint(x: xx, y: yTableTop))
+                inner.addLine(to: CGPoint(x: xx, y: ySubHeader))
+            }
+        }
+
+        // 金额行内的填写下划线（原借旅费 / 报销 / 剩余交回）
+        let underline = CGMutablePath()
+        underline.move(to: CGPoint(x: L + W * 0.20, y: yAmount2 - 2))
+        underline.addLine(to: CGPoint(x: L + W * 0.46, y: yAmount2 - 2))
+        underline.move(to: CGPoint(x: L + W * 0.62, y: yAmount2 - 2))
+        underline.addLine(to: CGPoint(x: L + W * 0.78, y: yAmount2 - 2))
+        underline.move(to: CGPoint(x: L + W * 0.20, y: yReason - 2))
+        underline.addLine(to: CGPoint(x: L + W * 0.46, y: yReason - 2))
+
+        return [
+            PaperPatternShape(path: border, color: teal, lineWidth: 0.45, dash: [], filled: false),
+            PaperPatternShape(path: inner, color: tealSoft, lineWidth: 0.25, dash: [], filled: false),
+            PaperPatternShape(path: underline, color: tealSoft, lineWidth: 0.22, dash: [], filled: false)
+        ]
+    }
+
+    private static func travelReimbursementTexts(widthMM: CGFloat, heightMM: CGFloat) -> [PaperPatternText] {
+        let teal = UIColor(red: 0.02, green: 0.50, blue: 0.47, alpha: 0.92)
+        let m: CGFloat = 10
+        let L = m
+        let R = widthMM - m
+        let W = R - L
+        let cx = widthMM / 2
+        let yTitle = m + heightMM * 0.11
+        let yName = m + heightMM * 0.17
+        let yTableTop = m + heightMM * 0.22
+        let tableH = heightMM * 0.42
+        let yTableBottom = yTableTop + tableH
+        let yAmount1 = m + heightMM * 0.70
+        let yAmount2 = m + heightMM * 0.76
+        let yReason = m + heightMM * 0.83
+        let ySign = m + heightMM * 0.90
+        let headerRowH = tableH * 0.30
+        let ySubHeader = yTableTop + headerRowH * 0.5
+        let fTitle = max(4.5, widthMM * 0.038)
+        let fHead = max(2.8, widthMM * 0.013)
+        let fBody = max(2.6, widthMM * 0.012)
+
+        var t: [PaperPatternText] = []
+        t.append(PaperPatternText(text: "差 旅 费 报 销 单", x: cx, y: yTitle,
+                                  fontSize: fTitle, color: teal, align: .center, bold: true))
+        t.append(PaperPatternText(text: "姓名：", x: L + 3, y: yName + heightMM * 0.030,
+                                  fontSize: fHead, color: teal, align: .left, bold: false))
+        t.append(PaperPatternText(text: "职别：", x: L + W * 0.42, y: yName + heightMM * 0.030,
+                                  fontSize: fHead, color: teal, align: .left, bold: false))
+        t.append(PaperPatternText(text: "合计人民币（大写）：", x: L + 3, y: yAmount1 - 2.5,
+                                  fontSize: fHead, color: teal, align: .left, bold: false))
+        t.append(PaperPatternText(text: "原借旅费", x: L + 3, y: yAmount2 - 2.5,
+                                  fontSize: fBody, color: teal, align: .left, bold: false))
+        t.append(PaperPatternText(text: "报销", x: L + W * 0.52, y: yAmount2 - 2.5,
+                                  fontSize: fBody, color: teal, align: .left, bold: false))
+        t.append(PaperPatternText(text: "剩余交回", x: L + 3, y: yReason - 2.5,
+                                  fontSize: fBody, color: teal, align: .left, bold: false))
+        t.append(PaperPatternText(text: "出差事由：", x: L + 3, y: ySign - 2.5,
+                                  fontSize: fHead, color: teal, align: .left, bold: false))
+        t.append(PaperPatternText(text: "主管：", x: L + 3, y: heightMM - m - 3,
+                                  fontSize: fBody, color: teal, align: .left, bold: false))
+        t.append(PaperPatternText(text: "会计：", x: L + W * 0.36, y: heightMM - m - 3,
+                                  fontSize: fBody, color: teal, align: .left, bold: false))
+        t.append(PaperPatternText(text: "出差人签名盖章：", x: L + W * 0.64, y: heightMM - m - 3,
+                                  fontSize: fBody, color: teal, align: .left, bold: false))
+
+        // 表头行
+        let headers = ["起止日期", "起止地点", "伙食补助费", "市内交通费", "住宿费", "合计金额"]
+        let colRatios: [CGFloat] = [0.16, 0.19, 0.17, 0.17, 0.17, 0.14]
+        var acc: CGFloat = 0
+        for (i, h) in headers.enumerated() {
+            let mid = L + W * (acc + colRatios[i] / 2)
+            acc += colRatios[i]
+            t.append(PaperPatternText(text: h, x: mid, y: ySubHeader - 2,
+                                      fontSize: fBody, color: teal, align: .center, bold: false))
+        }
+        t.append(PaperPatternText(text: "天数   标准   金额", x: L + W * 0.425, y: yTableTop + headerRowH - 1.5,
+                                  fontSize: max(2.2, widthMM * 0.0105), color: teal, align: .center, bold: false))
+        return t
+    }
 }
 
 /// SwiftUI 画布格式底纹（铺在手写画布下面，不参与点击）
@@ -601,6 +848,23 @@ struct PaperPatternView: View {
                                                       dash: shape.dash.map { $0 * p }))
                 }
             }
+            // 印刷文字（双线稿页脚、差旅报销单表头）
+            for item in PaperPatternGeometry.texts(format: format, widthMM: widthMM, heightMM: heightMM) {
+                let fs = max(3, item.fontSize * p)
+                let anchor: UnitPoint
+                switch item.align {
+                case .center: anchor = .bottom
+                case .right:  anchor = .bottomTrailing
+                default:      anchor = .bottomLeading
+                }
+                context.draw(
+                    Text(verbatim: item.text)
+                        .font(.system(size: fs, weight: item.bold ? .bold : .regular))
+                        .foregroundColor(Color(uiColor: item.color)),
+                    at: CGPoint(x: item.x * p, y: item.y * p),
+                    anchor: anchor
+                )
+            }
         }
     }
 }
@@ -624,6 +888,28 @@ enum PaperPatternRenderer {
                 cg.setLineDash(phase: 0, lengths: shape.dash.map { $0 * p })
                 cg.strokePath()
             }
+        }
+        // 印刷文字（与 PaperPatternView 保持一致）
+        for item in PaperPatternGeometry.texts(format: format, widthMM: widthMM, heightMM: heightMM) {
+            let fs = max(3, item.fontSize * p)
+            let font = UIFont.systemFont(ofSize: fs, weight: item.bold ? .bold : .regular)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: item.color,
+                .paragraphStyle: {
+                    let ps = NSMutableParagraphStyle()
+                    ps.alignment = item.align
+                    return ps
+                }()
+            ]
+            let attrStr = NSAttributedString(string: item.text, attributes: attrs)
+            let lineH = font.lineHeight
+            let drawW = min(widthMM * p, size.width)
+            let rect = CGRect(x: item.x * p - (item.align == .center ? drawW / 2 : (item.align == .right ? drawW : 0)),
+                              y: item.y * p - lineH,
+                              width: drawW,
+                              height: lineH * 1.4)
+            attrStr.draw(in: rect)
         }
         cg.restoreGState()
     }
