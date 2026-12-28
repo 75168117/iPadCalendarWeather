@@ -996,8 +996,8 @@ struct ContentView: View {
                         switch tone {
                         case .festival:  return .appRed
                         case .solarTerm: return .appGreen
-                        case .lunarMonth: return .appMuted2
-                        case .normal:    return .appMuted
+                        case .lunarMonth: return Color(red: 0.46, green: 0.46, blue: 0.46)
+                        case .normal:    return Color(red: 0.46, green: 0.46, blue: 0.46)
                         }
                     }()
                     let hasAlarm = dayItems.hasUpcomingAlarm(on: date, now: alarmNow)
@@ -1041,20 +1041,21 @@ struct ContentView: View {
                                             prevKey: prevKey, nextKey: nextKey, u: u)
                         }
 
-                        VStack(spacing: u * 0.004) {
+                        VStack(spacing: u * 0.005) {
                             Text("\(dayNum)")
-                                .font(.system(size: u * 0.031, weight: isMultiOn ? .bold : .medium))
+                                .font(.system(size: u * 0.038, weight: isMultiOn ? .bold : .semibold))
                                 .monospacedDigit()
                                 .foregroundColor(isMultiOn ? multiGroupColor : (numberRed ? .appRed : .appInk))
                             if !isMultiOn {
                                 Text(info?.label ?? "")
-                                    .font(.system(size: u * 0.0135, weight: tone == .lunarMonth ? .medium : .regular))
+                                    .font(.system(size: u * 0.0165,
+                                                  weight: tone == .normal ? .medium : .semibold))
                                     .foregroundColor(labelColor)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.7)
                             }
                         }
-                        .padding(.top, u * 0.006)
+                        .padding(.top, u * 0.007)
                         .padding(.horizontal, u * 0.008)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
