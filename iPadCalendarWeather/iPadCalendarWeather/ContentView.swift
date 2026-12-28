@@ -38,7 +38,7 @@ private struct ClockView: View {
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .center, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(timeHM)
                     .font(.system(size: u * 0.066, weight: .ultraLight))
@@ -54,12 +54,13 @@ private struct ClockView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
             }
-            // 日期抬成加粗主视觉，日期与星期水平居中，统一深色
+            .frame(maxWidth: .infinity, alignment: .center)
+            // 日期抬成加粗主视觉，日期与星期水平居中，深灰而非纯黑
             HStack(alignment: .firstTextBaseline, spacing: u * 0.007) {
                 dateMD
                 Text("星期\(weekdayCN)")
                     .font(.system(size: u * 0.0165, weight: .medium))
-                    .foregroundColor(.appInk)
+                    .foregroundColor(Color(red: 0.40, green: 0.40, blue: 0.40))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -71,6 +72,7 @@ private struct ClockView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .padding(.top, u * 0.003)
+                .frame(maxWidth: .infinity, alignment: .center)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, u * 0.026)
@@ -87,21 +89,22 @@ private struct ClockView: View {
         return String(format: ":%02d", s)
     }
 
-    /// 「12月28日」：整体墨黑
+    /// 「12月28日」：深灰而非纯黑
     private var dateMD: some View {
         let c = Calendar.current
         let month = c.component(.month, from: now)
         let day = c.component(.day, from: now)
+        let dateColor = Color(red: 0.34, green: 0.34, blue: 0.34)
         return HStack(spacing: 0) {
             Text(verbatim: "\(month)月")
                 .font(.system(size: u * 0.032, weight: .bold))
-                .foregroundColor(.appInk)
+                .foregroundColor(dateColor)
             Text(verbatim: "\(day)")
                 .font(.system(size: u * 0.032, weight: .bold))
-                .foregroundColor(.appInk)
+                .foregroundColor(dateColor)
             Text(verbatim: "日")
                 .font(.system(size: u * 0.032, weight: .bold))
-                .foregroundColor(.appInk)
+                .foregroundColor(dateColor)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -581,7 +584,7 @@ struct ContentView: View {
                         }
                         .frame(width: u * 0.075, alignment: .leading)
                         Spacer(minLength: 0)
-                        VStack(spacing: u * 0.011) {
+                        VStack(spacing: u * 0.017) {
                             WeatherGlyph(kind: day.icon)
                                 .frame(width: u * 0.036, height: u * 0.036)
                             Text(day.text)
