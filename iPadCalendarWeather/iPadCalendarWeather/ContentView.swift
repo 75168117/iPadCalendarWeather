@@ -41,26 +41,36 @@ private struct ClockView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(timeHM)
-                    .font(.system(size: u * 0.078, weight: .ultraLight))
+                    .font(.system(size: u * 0.066, weight: .ultraLight))
                     .monospacedDigit()
-                    .tracking(-u * 0.003)
+                    .tracking(-u * 0.0025)
                     .foregroundColor(.appInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                 Text(timeSec)
-                    .font(.system(size: u * 0.078, weight: .ultraLight))
+                    .font(.system(size: u * 0.066, weight: .ultraLight))
                     .monospacedDigit()
                     .foregroundColor(.appRed)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
             }
-            Spacer(minLength: 0)
-            Text(clockSub)
-                .font(.system(size: u * 0.0145, weight: .bold))
-                .foregroundColor(.appInk)
+            // 日期抬成加粗主视觉，日号红色点缀，星期紧随其后，全部左对齐
+            HStack(alignment: .firstTextBaseline, spacing: u * 0.007) {
+                dateMD
+                Text("星期\(weekdayCN)")
+                    .font(.system(size: u * 0.0165, weight: .medium))
+                    .foregroundColor(.appMuted2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(.top, u * 0.007)
+            Text(clockLunar)
+                .font(.system(size: u * 0.014, weight: .medium))
+                .foregroundColor(.appMuted2)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                .minimumScaleFactor(0.7)
+                .padding(.top, u * 0.003)
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, u * 0.026)
         .padding(.top, u * 0.020)
@@ -76,15 +86,35 @@ private struct ClockView: View {
         return String(format: ":%02d", s)
     }
 
-    private var clockSub: String {
+    /// 「12月28日」：日号用红色点缀
+    private var dateMD: some View {
         let c = Calendar.current
+        let month = c.component(.month, from: now)
+        let day = c.component(.day, from: now)
+        return HStack(spacing: 0) {
+            Text(verbatim: "\(month)月")
+                .font(.system(size: u * 0.032, weight: .bold))
+                .foregroundColor(.appInk)
+            Text(verbatim: "\(day)")
+                .font(.system(size: u * 0.032, weight: .bold))
+                .foregroundColor(.appRed)
+            Text(verbatim: "日")
+                .font(.system(size: u * 0.032, weight: .bold))
+                .foregroundColor(.appInk)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    private var weekdayCN: String {
+        LunarCalendar.info(for: now)?.weekdayCN ?? ""
+    }
+
+    private var clockLunar: String {
         let info = LunarCalendar.info(for: now)
+        let c = Calendar.current
         let gz = info.map { "\($0.gzYear)【\($0.zodiac)年】 · \($0.gzMonth) \($0.gzDay)" } ?? ""
-        return String(format: "%d年%d月%d日 · %@",
-                      c.component(.year, from: now),
-                      c.component(.month, from: now),
-                      c.component(.day, from: now),
-                      gz)
+        return String(format: "%d年 · %@", c.component(.year, from: now), gz)
     }
 
     private static let hmFormatter: DateFormatter = {
