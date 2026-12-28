@@ -1105,9 +1105,8 @@ struct ContentView: View {
                                     .minimumScaleFactor(0.7)
                             }
                         }
-                        .padding(.top, u * 0.007)
                         .padding(.horizontal, u * 0.008)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
 
                         if hasAlarm {
                             // 负内边距：让角标紧贴格子左上角并轻微压住网格线
