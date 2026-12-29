@@ -2077,14 +2077,15 @@ struct UnbalanceCalculatorSheet: View {
                 headerBar
                 Rectangle().fill(DayTheme.line).frame(height: 1)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .center, spacing: 18) {
                         inputSection
-                        HStack(alignment: .top, spacing: 16) {
+                        HStack(alignment: .top, spacing: 24) {
                             voltagePanel
                             currentPanel
                         }
                     }
-                    .padding(18)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
                 }
             }
             .frame(width: 800, height: 700)
@@ -2111,16 +2112,18 @@ struct UnbalanceCalculatorSheet: View {
     }
 
     private var inputSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .center, spacing: 14) {
             Text("输入（以逆时针方向为正）")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(DayTheme.text2)
-            HStack(alignment: .top, spacing: 24) {
+            HStack(alignment: .top, spacing: 56) {
                 voltageInputs
                 currentInputs
             }
         }
-        .padding(16)
+        .padding(.vertical, 16)
+        .padding(.horizontal, 22)
+        .frame(maxWidth: .infinity)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
     }
@@ -2144,21 +2147,21 @@ struct UnbalanceCalculatorSheet: View {
     }
 
     private func inputHeader(mag: String, ang: String) -> some View {
-        HStack(spacing: 10) {
-            Text("").frame(width: 26)
+        HStack(spacing: 14) {
+            Text("").frame(width: 28)
             Text(mag).font(.system(size: 13, weight: .semibold)).foregroundColor(DayTheme.text2)
-                .frame(width: 110, alignment: .center)
+                .frame(width: 130, alignment: .center)
             Text(ang).font(.system(size: 13, weight: .semibold)).foregroundColor(DayTheme.text2)
-                .frame(width: 110, alignment: .center)
+                .frame(width: 130, alignment: .center)
         }
     }
 
     private func inputRow(name: String, mag: Binding<String>, ang: Binding<String>) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 14) {
             Text(name).font(.system(size: 13)).foregroundColor(DayTheme.text2)
-                .frame(width: 26, alignment: .leading)
-            numField(mag).frame(width: 110)
-            numField(ang).frame(width: 110)
+                .frame(width: 28, alignment: .leading)
+            numField(mag).frame(width: 130)
+            numField(ang).frame(width: 130)
         }
     }
 
@@ -2185,27 +2188,29 @@ struct UnbalanceCalculatorSheet: View {
     }
 
     private func resultPanel(title: String, rows: [String], values: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .center, spacing: 0) {
             Text(title).font(.system(size: 14, weight: .semibold)).foregroundColor(DayTheme.text2)
                 .padding(.bottom, 8)
             ForEach(0..<rows.count, id: \.self) { i in
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    Text(rows[i]).font(.system(size: 13)).foregroundColor(DayTheme.text2).lineLimit(1)
+                HStack(spacing: 10) {
+                    Text(rows[i]).font(.system(size: 13)).foregroundColor(DayTheme.text2)
+                        .lineLimit(1)
+                        .frame(width: 118, alignment: .trailing)
                     Text(values[i]).font(.system(size: 13, weight: .medium)).foregroundColor(DayTheme.text)
-                        .frame(width: 96, alignment: .trailing)
-                        .padding(.horizontal, 8)
-                        .frame(height: 30)
+                        .frame(width: 100, alignment: .trailing)
+                        .padding(.horizontal, 10)
+                        .frame(width: 120, height: 30)
                         .background(Color.white, in: RoundedRectangle(cornerRadius: 5))
                         .overlay(RoundedRectangle(cornerRadius: 5).stroke(DayTheme.line, lineWidth: 1))
                 }
                 .padding(.vertical, 3)
             }
         }
-        .padding(14)
+        .padding(.vertical, 14)
+        .padding(.horizontal, 18)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: 360)
     }
 
     // MARK: 对称分量法计算（与 C# Calc 完全一致）
