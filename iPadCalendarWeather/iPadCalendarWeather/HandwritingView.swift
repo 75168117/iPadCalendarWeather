@@ -1,7 +1,6 @@
 import SwiftUI
 import PencilKit
 import UIKit
-import Combine
 
 // MARK: - 手写工具类型
 
@@ -845,8 +844,6 @@ struct HandwritingView: View {
     @State private var canvasRef: PKCanvasView?
     @State private var showNamePrompt = false
     @State private var draftName = ""
-    /// 保存文件名弹窗：键盘高度（用于把输入框抬到键盘上方，避免被遮挡）
-    @State private var keyboardHeight: CGFloat = 0
     @FocusState private var nameFieldFocused: Bool
     @State private var showSizeSheet = false
     /// 纸张尺寸（毫米），默认 A4，可修改；修改后保存到该手写记录里
@@ -1000,18 +997,12 @@ struct HandwritingView: View {
                 saveNameOverlay
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            updateKeyboardHeight(from: note)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardHeight = 0
-        }
     }
 
-    // MARK: 保存手写文件命名弹窗（全屏遮罩 + 居中卡片，输入框使用停靠全键盘且不被键盘遮挡）
+    // MARK: 保存手写文件命名弹窗（卡片固定在屏幕上半部分，全键盘在下半部分，互不遮挡）
 
     private var saveNameOverlay: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             Color.black.opacity(0.32)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
@@ -1053,22 +1044,10 @@ struct HandwritingView: View {
             .frame(width: 440)
             .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
             .shadow(color: Color.black.opacity(0.24), radius: 24, y: 10)
-            // 键盘弹出时把卡片抬到键盘上方的可视区域中央，输入框始终可见
-            .offset(y: -keyboardHeight / 2)
-            .animation(.easeOut(duration: 0.2), value: keyboardHeight)
+            // 固定在屏幕上半部分，位于全键盘上方，整张卡片（含标题、说明、输入框、按钮）完整可见
+            .padding(.top, 60)
         }
-    }
-
-    private func updateKeyboardHeight(from note: Notification) {
-        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        // 用当前窗口实际高度（横屏为短边）作基准，避免 iPad 横屏时 UIScreen.main.bounds.height 返回长边导致高估
-        let windowHeight = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }
-            .first { $0.isKeyWindow }?.bounds.height ?? UIScreen.main.bounds.height
-        let visible = windowHeight - frame.origin.y
-        // 键盘抬起量封顶为窗口高度的一半，防止异常值把卡片推出屏幕上沿
-        keyboardHeight = visible > 40 ? min(frame.height, windowHeight * 0.5) : 0
+        .ignoresSafeArea(.keyboard)
     }
 
     // MARK: 纸面区域（铺满剩余空间，纸张按真实物理尺寸显示，超出时自动适配缩放，默认居中可拖动）
