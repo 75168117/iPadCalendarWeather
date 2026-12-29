@@ -264,7 +264,7 @@ struct ContentView: View {
             midnightTimer = nil
         }
         .sheet(isPresented: $showCitySheet) { citySheet }
-        .sheet(isPresented: $showUnbalanceCalc) { UnbalanceCalculatorSheet() }
+        .fullScreenCover(isPresented: $showUnbalanceCalc) { UnbalanceCalculatorSheet() }
         .sheet(item: $markEditorContext) { ctx in
             MarkEditorSheet(dateKeys: ctx.dateKeys,
                             existing: ctx.existing,
