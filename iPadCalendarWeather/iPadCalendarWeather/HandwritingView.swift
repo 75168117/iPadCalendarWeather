@@ -1061,8 +1061,14 @@ struct HandwritingView: View {
 
     private func updateKeyboardHeight(from note: Notification) {
         guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        let visible = UIScreen.main.bounds.height - frame.origin.y
-        keyboardHeight = max(0, visible)
+        // 用当前窗口实际高度（横屏为短边）作基准，避免 iPad 横屏时 UIScreen.main.bounds.height 返回长边导致高估
+        let windowHeight = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }?.bounds.height ?? UIScreen.main.bounds.height
+        let visible = windowHeight - frame.origin.y
+        // 键盘抬起量封顶为窗口高度的一半，防止异常值把卡片推出屏幕上沿
+        keyboardHeight = visible > 40 ? min(frame.height, windowHeight * 0.5) : 0
     }
 
     // MARK: 纸面区域（铺满剩余空间，纸张按真实物理尺寸显示，超出时自动适配缩放，默认居中可拖动）
