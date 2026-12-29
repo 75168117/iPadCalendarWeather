@@ -146,6 +146,7 @@ struct ContentView: View {
     @State private var programmaticScroll = false
     @State private var didInitialScroll = false
     @State private var showCitySheet = false
+    @State private var showUnbalanceCalc = false
     @State private var dayDetail: DayDetailTarget?
     /// 多日期标记：多选模式、已选日期 key、描述编辑弹窗
     @State private var multiSelectMode = false
@@ -263,6 +264,7 @@ struct ContentView: View {
             midnightTimer = nil
         }
         .sheet(isPresented: $showCitySheet) { citySheet }
+        .sheet(isPresented: $showUnbalanceCalc) { UnbalanceCalculatorSheet() }
         .sheet(item: $markEditorContext) { ctx in
             MarkEditorSheet(dateKeys: ctx.dateKeys,
                             existing: ctx.existing,
@@ -400,6 +402,7 @@ struct ContentView: View {
                     Rectangle().fill(Color.appLine).frame(height: 1)
                     weatherArea(u: u)
                     Spacer(minLength: 0)
+                    unbalanceCalcButton(u: u)
                     leftHintCard(u: u)
                 }
                 .frame(minHeight: geo.size.height)
@@ -465,6 +468,33 @@ struct ContentView: View {
         let mid = min(max(year * 12 + (month - 1), Self.minMonthID), Self.maxMonthID)
         selectedDate = Self.date(fromMonthID: mid)
         scrollToMonth(mid)
+    }
+
+    /// 左下角「不平衡计算器」入口按钮（位于「打开当天内容」上方）
+    private func unbalanceCalcButton(u: CGFloat) -> some View {
+        Button {
+            showUnbalanceCalc = true
+        } label: {
+            HStack(spacing: u * 0.008) {
+                Image(systemName: "function")
+                    .font(.system(size: u * 0.016, weight: .semibold))
+                Text("不平衡计算器")
+                    .font(.system(size: u * 0.016, weight: .bold))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: u * 0.013, weight: .bold))
+            }
+            .foregroundColor(.appBlue)
+            .padding(.horizontal, u * 0.014)
+            .frame(maxWidth: .infinity)
+            .frame(height: u * 0.052)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: u * 0.012))
+            .overlay(RoundedRectangle(cornerRadius: u * 0.012).stroke(Color.appBlue.opacity(0.45), lineWidth: 1))
+            .shadow(color: Color.appBlue.opacity(0.06), radius: 4, y: 2)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, u * 0.026)
+        .padding(.bottom, u * 0.008)
     }
 
     /// 左下角快捷入口：只保留一个「打开当天内容」按钮
@@ -2003,5 +2033,206 @@ struct MarkListSheet: View {
         .padding(.vertical, 11)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appLine, lineWidth: 1))
+    }
+}
+
+// MARK: - 三相不平衡计算器（参照 Windows 版 UnbalenceCalcurator，对称分量法）
+
+private struct UnbalanceResult {
+    let pos: Double
+    let posAng: Double
+    let neg: Double
+    let negAng: Double
+    let zero: Double
+    let zeroAng: Double
+    let unbalNeg: Double
+    let unbalZero: Double
+}
+
+struct UnbalanceCalculatorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var ua = "220"; @State private var uaAng = "0"
+    @State private var ub = "220"; @State private var ubAng = "120"
+    @State private var uc = "220"; @State private var ucAng = "240"
+    @State private var ia = "1";   @State private var iaAng = "0"
+    @State private var ib = "1";   @State private var ibAng = "120"
+    @State private var ic = "1";   @State private var icAng = "240"
+
+    private let voltageRows = ["正序电压", "负序电压", "零序电压", "负序不平衡度（%）", "零序不平衡度（%）", "正序电压角度", "负序电压角度", "零序电压角度"]
+    private let currentRows = ["正序电流", "负序电流", "零序电流", "负序不平衡度（%）", "零序不平衡度（%）", "正序电流角度", "负序电流角度", "零序电流角度"]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("不平衡计算器")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundColor(DayTheme.text)
+                Spacer()
+                Button("完成") { dismiss() }
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(DayTheme.blue)
+            }
+            .padding(.horizontal, 24)
+            .frame(height: 56)
+            .background(DayTheme.bg)
+            Rectangle().fill(DayTheme.line).frame(height: 1)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    // 输入区
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("输入（以逆时针方向为正）")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(DayTheme.text2)
+                        HStack(alignment: .top, spacing: 24) {
+                            inputGroup(title: "电压幅值（V）", angleTitle: "电压角度（°）",
+                                       names: ["Ua", "Ub", "Uc"],
+                                       mags: [$ua, $ub, $uc], angles: [$uaAng, $ubAng, $ucAng])
+                            inputGroup(title: "电流幅值（A）", angleTitle: "电流角度（°）",
+                                       names: ["Ia", "Ib", "Ic"],
+                                       mags: [$ia, $ib, $ic], angles: [$iaAng, $ibAng, $icAng])
+                        }
+                    }
+                    .padding(16)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
+
+                    // 结果区
+                    HStack(alignment: .top, spacing: 18) {
+                        resultGroup(title: "电压", labels: voltageRows, result: voltageResult)
+                        resultGroup(title: "电流", labels: currentRows, result: currentResult)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 900)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .background(DayTheme.background.ignoresSafeArea())
+        .preferredColorScheme(.light)
+    }
+
+    // MARK: 对称分量法计算（与 C# Calc 完全一致）
+    private func calc(_ A: Double, _ B: Double, _ C: Double,
+                      _ A_ang: Double, _ B_ang: Double, _ C_ang: Double) -> UnbalanceResult {
+        let deg = Double.pi / 180.0
+        let num = A * cos(A_ang * deg)
+        let num2 = A * sin(A_ang * deg)
+        let num3 = B * cos((B_ang - 120.0) * deg)
+        let num4 = B * sin((B_ang - 120.0) * deg)
+        let num5 = C * cos((C_ang + 120.0) * deg)
+        let num6 = C * sin((C_ang + 120.0) * deg)
+        let num7 = num + num3 + num5
+        let num8 = num2 + num4 + num6
+        let num9 = A * cos(A_ang * deg)
+        let num10 = A * sin(A_ang * deg)
+        let num11 = B * cos((B_ang + 120.0) * deg)
+        let num12 = B * sin((B_ang + 120.0) * deg)
+        let num13 = C * cos((C_ang - 120.0) * deg)
+        let num14 = C * sin((C_ang - 120.0) * deg)
+        let num15 = num9 + num11 + num13
+        let num16 = num10 + num12 + num14
+        let num17 = A * cos(A_ang * deg)
+        let num18 = A * sin(A_ang * deg)
+        let num19 = B * cos(B_ang * deg)
+        let num20 = B * sin(B_ang * deg)
+        let num21 = C * cos(C_ang * deg)
+        let num22 = C * sin(C_ang * deg)
+        let num23 = num17 + num19 + num21
+        let num24 = num18 + num20 + num22
+        let num25 = sqrt(num7 * num7 + num8 * num8) / 3.0
+        let posAng = atan2(num8, num7) * 180.0 / Double.pi
+        let num26 = sqrt(num15 * num15 + num16 * num16) / 3.0
+        let negAng = atan2(num16, num15) * 180.0 / Double.pi
+        let num27 = sqrt(num23 * num23 + num24 * num24) / 3.0
+        let zeroAng = atan2(num24, num23) * 180.0 / Double.pi
+        let unbalNeg = num25 != 0 ? num26 / num25 * 100.0 : 0.0
+        let unbalZero = num25 != 0 ? num27 / num25 * 100.0 : 0.0
+        return UnbalanceResult(pos: num25, posAng: posAng, neg: num26, negAng: negAng,
+                               zero: num27, zeroAng: zeroAng, unbalNeg: unbalNeg, unbalZero: unbalZero)
+    }
+
+    private func compute(_ mags: [String], _ angles: [String]) -> UnbalanceResult? {
+        guard mags.count == 3, angles.count == 3,
+              let a = Double(mags[0]), let b = Double(mags[1]), let c = Double(mags[2]),
+              let aa = Double(angles[0]), let ba = Double(angles[1]), let ca = Double(angles[2])
+        else { return nil }
+        return calc(a, b, c, aa, ba, ca)
+    }
+
+    private var voltageResult: UnbalanceResult? { compute([ua, ub, uc], [uaAng, ubAng, ucAng]) }
+    private var currentResult: UnbalanceResult? { compute([ia, ib, ic], [iaAng, ibAng, icAng]) }
+
+    private func fmt(_ v: Double?, _ digits: Int) -> String {
+        guard let v = v else { return "" }
+        return String(format: "%.\(digits)f", v)
+    }
+
+    private func values(_ r: UnbalanceResult?) -> [String] {
+        guard let r = r else { return Array(repeating: "", count: 8) }
+        return [fmt(r.pos, 2), fmt(r.neg, 2), fmt(r.zero, 2),
+                fmt(r.unbalNeg, 4), fmt(r.unbalZero, 4),
+                fmt(r.posAng, 2), fmt(r.negAng, 2), fmt(r.zeroAng, 2)]
+    }
+
+    private func inputGroup(title: String, angleTitle: String,
+                            names: [String],
+                            mags: [Binding<String>], angles: [Binding<String]]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Text("").frame(width: 26)
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundColor(DayTheme.text2)
+                    .frame(width: 110, alignment: .center)
+                Text(angleTitle).font(.system(size: 13, weight: .semibold)).foregroundColor(DayTheme.text2)
+                    .frame(width: 110, alignment: .center)
+            }
+            ForEach(0..<3, id: \.self) { i in
+                HStack(spacing: 10) {
+                    Text(names[i]).font(.system(size: 13)).foregroundColor(DayTheme.text2)
+                        .frame(width: 26, alignment: .leading)
+                    numField(mags[i]).frame(width: 110)
+                    numField(angles[i]).frame(width: 110)
+                }
+            }
+        }
+    }
+
+    private func numField(_ text: Binding<String>) -> some View {
+        TextField("", text: text)
+            .font(.system(size: 13))
+            .foregroundColor(DayTheme.text)
+            .keyboardType(.numbersAndPunctuation)
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(DayTheme.line, lineWidth: 1))
+    }
+
+    private func resultGroup(title: String, labels: [String], result: UnbalanceResult?) -> some View {
+        let vals = values(result)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 14, weight: .semibold)).foregroundColor(DayTheme.text2)
+                .padding(.bottom, 8)
+            ForEach(0..<labels.count, id: \.self) { i in
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Text(labels[i]).font(.system(size: 13)).foregroundColor(DayTheme.text2)
+                        .lineLimit(1)
+                    Text(vals[i]).font(.system(size: 13, weight: .medium)).foregroundColor(DayTheme.text)
+                        .frame(width: 96, alignment: .trailing)
+                        .padding(.horizontal, 8)
+                        .frame(height: 30)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(DayTheme.line, lineWidth: 1))
+                }
+                .padding(.vertical, 3)
+            }
+        }
+        .padding(14)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
+        .frame(maxWidth: .infinity)
     }
 }
