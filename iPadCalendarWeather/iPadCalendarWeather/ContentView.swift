@@ -2036,6 +2036,7 @@ struct MarkListSheet: View {
     }
 }
 
+
 // MARK: - 三相不平衡计算器（参照 Windows 版 UnbalenceCalcurator，对称分量法）
 
 private struct UnbalanceResult {
@@ -2052,56 +2053,29 @@ private struct UnbalanceResult {
 struct UnbalanceCalculatorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
-    @State private var ua = "220"; @State private var uaAng = "0"
-    @State private var ub = "220"; @State private var ubAng = "120"
-    @State private var uc = "220"; @State private var ucAng = "240"
-    @State private var ia = "1";   @State private var iaAng = "0"
-    @State private var ib = "1";   @State private var ibAng = "120"
-    @State private var ic = "1";   @State private var icAng = "240"
-
-    private let voltageRows = ["正序电压", "负序电压", "零序电压", "负序不平衡度（%）", "零序不平衡度（%）", "正序电压角度", "负序电压角度", "零序电压角度"]
-    private let currentRows = ["正序电流", "负序电流", "零序电流", "负序不平衡度（%）", "零序不平衡度（%）", "正序电流角度", "负序电流角度", "零序电流角度"]
+    @State private var ua = "220"
+    @State private var ub = "220"
+    @State private var uc = "220"
+    @State private var uaAng = "0"
+    @State private var ubAng = "120"
+    @State private var ucAng = "240"
+    @State private var ia = "1"
+    @State private var ib = "1"
+    @State private var ic = "1"
+    @State private var iaAng = "0"
+    @State private var ibAng = "120"
+    @State private var icAng = "240"
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("不平衡计算器")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(DayTheme.text)
-                Spacer()
-                Button("完成") { dismiss() }
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(DayTheme.blue)
-            }
-            .padding(.horizontal, 24)
-            .frame(height: 56)
-            .background(DayTheme.bg)
+            headerBar
             Rectangle().fill(DayTheme.line).frame(height: 1)
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    // 输入区
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("输入（以逆时针方向为正）")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(DayTheme.text2)
-                        HStack(alignment: .top, spacing: 24) {
-                            inputGroup(title: "电压幅值（V）", angleTitle: "电压角度（°）",
-                                       names: ["Ua", "Ub", "Uc"],
-                                       mags: [$ua, $ub, $uc], angles: [$uaAng, $ubAng, $ucAng])
-                            inputGroup(title: "电流幅值（A）", angleTitle: "电流角度（°）",
-                                       names: ["Ia", "Ib", "Ic"],
-                                       mags: [$ia, $ib, $ic], angles: [$iaAng, $ibAng, $icAng])
-                        }
-                    }
-                    .padding(16)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
-
-                    // 结果区
+                    inputSection
                     HStack(alignment: .top, spacing: 18) {
-                        resultGroup(title: "电压", labels: voltageRows, result: voltageResult)
-                        resultGroup(title: "电流", labels: currentRows, result: currentResult)
+                        voltagePanel
+                        currentPanel
                     }
                 }
                 .padding(20)
@@ -2111,6 +2085,119 @@ struct UnbalanceCalculatorSheet: View {
         }
         .background(DayTheme.background.ignoresSafeArea())
         .preferredColorScheme(.light)
+    }
+
+    private var headerBar: some View {
+        HStack {
+            Text("不平衡计算器")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundColor(DayTheme.text)
+            Spacer()
+            Button("完成") { dismiss() }
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(DayTheme.blue)
+        }
+        .padding(.horizontal, 24)
+        .frame(height: 56)
+        .background(DayTheme.bg)
+    }
+
+    private var inputSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("输入（以逆时针方向为正）")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(DayTheme.text2)
+            HStack(alignment: .top, spacing: 24) {
+                voltageInputs
+                currentInputs
+            }
+        }
+        .padding(16)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
+    }
+
+    private var voltageInputs: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            inputHeader(mag: "电压幅值（V）", ang: "电压角度（°）")
+            inputRow(name: "Ua", mag: $ua, ang: $uaAng)
+            inputRow(name: "Ub", mag: $ub, ang: $ubAng)
+            inputRow(name: "Uc", mag: $uc, ang: $ucAng)
+        }
+    }
+
+    private var currentInputs: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            inputHeader(mag: "电流幅值（A）", ang: "电流角度（°）")
+            inputRow(name: "Ia", mag: $ia, ang: $iaAng)
+            inputRow(name: "Ib", mag: $ib, ang: $ibAng)
+            inputRow(name: "Ic", mag: $ic, ang: $icAng)
+        }
+    }
+
+    private func inputHeader(mag: String, ang: String) -> some View {
+        HStack(spacing: 10) {
+            Text("").frame(width: 26)
+            Text(mag).font(.system(size: 13, weight: .semibold)).foregroundColor(DayTheme.text2)
+                .frame(width: 110, alignment: .center)
+            Text(ang).font(.system(size: 13, weight: .semibold)).foregroundColor(DayTheme.text2)
+                .frame(width: 110, alignment: .center)
+        }
+    }
+
+    private func inputRow(name: String, mag: Binding<String>, ang: Binding<String>) -> some View {
+        HStack(spacing: 10) {
+            Text(name).font(.system(size: 13)).foregroundColor(DayTheme.text2)
+                .frame(width: 26, alignment: .leading)
+            numField(mag).frame(width: 110)
+            numField(ang).frame(width: 110)
+        }
+    }
+
+    private func numField(_ text: Binding<String>) -> some View {
+        TextField("", text: text)
+            .font(.system(size: 13))
+            .foregroundColor(DayTheme.text)
+            .keyboardType(.numbersAndPunctuation)
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(DayTheme.line, lineWidth: 1))
+    }
+
+    private var voltagePanel: some View {
+        resultPanel(title: "电压", rows: ["正序电压", "负序电压", "零序电压", "负序不平衡度（%）", "零序不平衡度（%）", "正序电压角度", "负序电压角度", "零序电压角度"],
+                    values: formatted(voltageResult))
+    }
+
+    private var currentPanel: some View {
+        resultPanel(title: "电流", rows: ["正序电流", "负序电流", "零序电流", "负序不平衡度（%）", "零序不平衡度（%）", "正序电流角度", "负序电流角度", "零序电流角度"],
+                    values: formatted(currentResult))
+    }
+
+    private func resultPanel(title: String, rows: [String], values: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 14, weight: .semibold)).foregroundColor(DayTheme.text2)
+                .padding(.bottom, 8)
+            ForEach(0..<rows.count, id: \.self) { i in
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Text(rows[i]).font(.system(size: 13)).foregroundColor(DayTheme.text2).lineLimit(1)
+                    Text(values[i]).font(.system(size: 13, weight: .medium)).foregroundColor(DayTheme.text)
+                        .frame(width: 96, alignment: .trailing)
+                        .padding(.horizontal, 8)
+                        .frame(height: 30)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(DayTheme.line, lineWidth: 1))
+                }
+                .padding(.vertical, 3)
+            }
+        }
+        .padding(14)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: 对称分量法计算（与 C# Calc 完全一致）
@@ -2164,75 +2251,14 @@ struct UnbalanceCalculatorSheet: View {
     private var voltageResult: UnbalanceResult? { compute([ua, ub, uc], [uaAng, ubAng, ucAng]) }
     private var currentResult: UnbalanceResult? { compute([ia, ib, ic], [iaAng, ibAng, icAng]) }
 
-    private func fmt(_ v: Double?, _ digits: Int) -> String {
-        guard let v = v else { return "" }
-        return String(format: "%.\(digits)f", v)
+    private func fmt(_ v: Double, _ digits: Int) -> String {
+        String(format: "%.\(digits)f", v)
     }
 
-    private func values(_ r: UnbalanceResult?) -> [String] {
+    private func formatted(_ r: UnbalanceResult?) -> [String] {
         guard let r = r else { return Array(repeating: "", count: 8) }
         return [fmt(r.pos, 2), fmt(r.neg, 2), fmt(r.zero, 2),
                 fmt(r.unbalNeg, 4), fmt(r.unbalZero, 4),
                 fmt(r.posAng, 2), fmt(r.negAng, 2), fmt(r.zeroAng, 2)]
-    }
-
-    private func inputGroup(title: String, angleTitle: String,
-                            names: [String],
-                            mags: [Binding<String>], angles: [Binding<String]]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Text("").frame(width: 26)
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundColor(DayTheme.text2)
-                    .frame(width: 110, alignment: .center)
-                Text(angleTitle).font(.system(size: 13, weight: .semibold)).foregroundColor(DayTheme.text2)
-                    .frame(width: 110, alignment: .center)
-            }
-            ForEach(0..<3, id: \.self) { i in
-                HStack(spacing: 10) {
-                    Text(names[i]).font(.system(size: 13)).foregroundColor(DayTheme.text2)
-                        .frame(width: 26, alignment: .leading)
-                    numField(mags[i]).frame(width: 110)
-                    numField(angles[i]).frame(width: 110)
-                }
-            }
-        }
-    }
-
-    private func numField(_ text: Binding<String>) -> some View {
-        TextField("", text: text)
-            .font(.system(size: 13))
-            .foregroundColor(DayTheme.text)
-            .keyboardType(.numbersAndPunctuation)
-            .textFieldStyle(.plain)
-            .padding(.horizontal, 8)
-            .frame(height: 30)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(DayTheme.line, lineWidth: 1))
-    }
-
-    private func resultGroup(title: String, labels: [String], result: UnbalanceResult?) -> some View {
-        let vals = values(result)
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundColor(DayTheme.text2)
-                .padding(.bottom, 8)
-            ForEach(0..<labels.count, id: \.self) { i in
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    Text(labels[i]).font(.system(size: 13)).foregroundColor(DayTheme.text2)
-                        .lineLimit(1)
-                    Text(vals[i]).font(.system(size: 13, weight: .medium)).foregroundColor(DayTheme.text)
-                        .frame(width: 96, alignment: .trailing)
-                        .padding(.horizontal, 8)
-                        .frame(height: 30)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 5))
-                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(DayTheme.line, lineWidth: 1))
-                }
-                .padding(.vertical, 3)
-            }
-        }
-        .padding(14)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
-        .frame(maxWidth: .infinity)
     }
 }
