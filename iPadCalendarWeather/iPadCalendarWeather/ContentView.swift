@@ -2067,23 +2067,31 @@ struct UnbalanceCalculatorSheet: View {
     @State private var icAng = "240"
 
     var body: some View {
-        VStack(spacing: 0) {
-            headerBar
-            Rectangle().fill(DayTheme.line).frame(height: 1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    inputSection
-                    HStack(alignment: .top, spacing: 18) {
-                        voltagePanel
-                        currentPanel
+        ZStack {
+            // 半透明遮罩，点空白处关闭
+            Color.black.opacity(0.28)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss() }
+            VStack(spacing: 0) {
+                headerBar
+                Rectangle().fill(DayTheme.line).frame(height: 1)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        inputSection
+                        HStack(alignment: .top, spacing: 16) {
+                            voltagePanel
+                            currentPanel
+                        }
                     }
+                    .padding(18)
                 }
-                .padding(20)
-                .frame(maxWidth: 900)
-                .frame(maxWidth: .infinity)
             }
+            .frame(width: 800, height: 700)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: Color.black.opacity(0.22), radius: 24, y: 10)
         }
-        .background(DayTheme.background.ignoresSafeArea())
         .preferredColorScheme(.light)
     }
 
