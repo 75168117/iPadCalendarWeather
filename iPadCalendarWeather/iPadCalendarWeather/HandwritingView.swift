@@ -1,6 +1,7 @@
 import SwiftUI
 import PencilKit
 import UIKit
+import Combine
 
 // MARK: - 手写工具类型
 
@@ -844,6 +845,9 @@ struct HandwritingView: View {
     @State private var canvasRef: PKCanvasView?
     @State private var showNamePrompt = false
     @State private var draftName = ""
+    /// 保存文件名弹窗：键盘高度（用于把输入框抬到键盘上方，避免被遮挡）
+    @State private var keyboardHeight: CGFloat = 0
+    @FocusState private var nameFieldFocused: Bool
     @State private var showSizeSheet = false
     /// 纸张尺寸（毫米），默认 A4，可修改；修改后保存到该手写记录里
     @State private var paperWidthMM: CGFloat = PaperSizes.defaultWidth
@@ -991,13 +995,74 @@ struct HandwritingView: View {
                             onApply: { w, h in applyPaperSize(w, h) },
                             onSelectFormat: { fmt in paperFormat = fmt })
         }
-        .alert("保存手写文件", isPresented: $showNamePrompt) {
-            TextField("文件名", text: $draftName)
-            Button("取消", role: .cancel) { }
-            Button("保存") { performSave() }
-        } message: {
-            Text("给这份手写起个名字（默认：\(defaultName)），保存后可以在当天手写文件列表里继续编辑。")
+        .overlay {
+            if showNamePrompt {
+                saveNameOverlay
+            }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            updateKeyboardHeight(from: note)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardHeight = 0
+        }
+    }
+
+    // MARK: 保存手写文件命名弹窗（全屏遮罩 + 居中卡片，输入框使用停靠全键盘且不被键盘遮挡）
+
+    private var saveNameOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { closeSavePrompt() }
+            VStack(alignment: .leading, spacing: 14) {
+                Text("保存手写文件")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(DayTheme.text)
+                Text("给这份手写起个名字（默认：\(defaultName)），保存后可以在当天手写文件列表里继续编辑。")
+                    .font(.system(size: 13))
+                    .foregroundColor(DayTheme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextField("文件名", text: $draftName)
+                    .focused($nameFieldFocused)
+                    .keyboardType(.default)
+                    .font(.system(size: 16))
+                    .foregroundColor(DayTheme.text)
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                    .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(DayTheme.cardBorder, lineWidth: 1))
+                HStack(spacing: 12) {
+                    Spacer(minLength: 0)
+                    Button("取消") { closeSavePrompt() }
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(DayTheme.text2)
+                        .padding(.horizontal, 18)
+                        .frame(height: 40)
+                        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+                    Button("保存") { performSave() }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 22)
+                        .frame(height: 40)
+                        .background(DayTheme.blue, in: RoundedRectangle(cornerRadius: 9))
+                }
+            }
+            .padding(22)
+            .frame(width: 440)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+            .shadow(color: Color.black.opacity(0.24), radius: 24, y: 10)
+            // 键盘弹出时把卡片抬到键盘上方的可视区域中央，输入框始终可见
+            .offset(y: -keyboardHeight / 2)
+            .animation(.easeOut(duration: 0.2), value: keyboardHeight)
+        }
+    }
+
+    private func updateKeyboardHeight(from note: Notification) {
+        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let visible = UIScreen.main.bounds.height - frame.origin.y
+        keyboardHeight = max(0, visible)
     }
 
     // MARK: 纸面区域（铺满剩余空间，纸张按真实物理尺寸显示，超出时自动适配缩放，默认居中可拖动）
@@ -1409,10 +1474,16 @@ struct HandwritingView: View {
         canvasRef?.drawing = PKDrawing()
     }
 
-    /// 点「保存」先弹文件名输入框（预填默认名字）
+    /// 点「保存」先弹文件名输入框（预填默认名字，并自动聚焦让全键盘弹出）
     private func promptSave() {
         draftName = defaultName
         showNamePrompt = true
+        DispatchQueue.main.async { nameFieldFocused = true }
+    }
+
+    private func closeSavePrompt() {
+        nameFieldFocused = false
+        showNamePrompt = false
     }
 
     private func performSave() {
