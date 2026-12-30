@@ -963,7 +963,7 @@ struct HandwritingView: View {
                     // 横屏：设置移到左侧竖排（紧凑窄栏），纸面占右侧全部空间
                     HStack(spacing: 0) {
                         toolbarVertical
-                            .frame(width: min(172, max(132, outer.size.width * 0.13)))
+                            .frame(width: min(86, max(66, outer.size.width * 0.065)))
                             .frame(maxHeight: .infinity)
                             .background(Color.appCardSoft.opacity(0.55))
                         Rectangle().fill(DayTheme.line).frame(width: 1)
@@ -1104,9 +1104,11 @@ struct HandwritingView: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 10) {
                 verticalSection("笔 / 橡皮") {
-                    HStack(spacing: 6) {
+                    VStack(spacing: 5) {
                         compactToolButton("笔", active: tool == .pen) { tool = (tool == .pen ? .pan : .pen) }
+                            .frame(maxWidth: .infinity)
                         compactToolButton("橡皮", active: tool == .eraser) { tool = (tool == .eraser ? .pan : .eraser) }
+                            .frame(maxWidth: .infinity)
                     }
                 }
                 verticalSection("笔型") {
@@ -1120,7 +1122,7 @@ struct HandwritingView: View {
                     }
                 }
                 verticalSection("粗细 \(String(format: "%.1fmm", currentPenWidthMM))") {
-                    HStack(spacing: 5) {
+                    VStack(spacing: 3) {
                         Slider(value: penWidthBinding,
                                in: penType.minWidthMM...penType.maxWidthMM,
                                step: 0.1)
@@ -1129,11 +1131,11 @@ struct HandwritingView: View {
                             .font(.system(size: 11, weight: .semibold))
                             .monospacedDigit()
                             .foregroundColor(DayTheme.text2)
-                            .frame(width: 30, alignment: .trailing)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
                 verticalSection("颜色") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 26), spacing: 6)], spacing: 6) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 20), spacing: 5)], spacing: 5) {
                         ForEach(Array(penColors.enumerated()), id: \.offset) { idx, c in
                             Button {
                                 colorIndex = idx
@@ -1141,7 +1143,7 @@ struct HandwritingView: View {
                             } label: {
                                 Circle()
                                     .fill(Color(uiColor: c))
-                                    .frame(width: 22, height: 22)
+                                    .frame(width: 18, height: 18)
                                     .overlay(
                                         Circle().stroke(tool == .pen && colorIndex == idx
                                                         ? Color(red: 0.114, green: 0.114, blue: 0.114).opacity(0.85)
@@ -1166,13 +1168,15 @@ struct HandwritingView: View {
                     }
                 }
                 verticalSection("操作") {
-                    HStack(spacing: 6) {
+                    VStack(spacing: 5) {
                         compactToolButton("撤销", active: false) { canvasRef?.undoManager?.undo() }
+                            .frame(maxWidth: .infinity)
                         compactToolButton("清空", active: false) { clearCanvas() }
+                            .frame(maxWidth: .infinity)
                     }
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 6)
             .padding(.vertical, 10)
         }
     }
@@ -1194,8 +1198,8 @@ struct HandwritingView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .foregroundColor(active ? DayTheme.purpleSoft : DayTheme.text2)
-                .padding(.horizontal, 8)
-                .frame(height: 29)
+                .padding(.horizontal, 6)
+                .frame(height: 28)
                 .background(active ? DayTheme.purple.opacity(0.15) : Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8)
