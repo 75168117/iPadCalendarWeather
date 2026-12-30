@@ -399,6 +399,7 @@ struct FilePreviewSheet: View {
     @State private var reloadToken = UUID()
     @State private var showRenamePrompt = false
     @State private var draftName = ""
+    @FocusState private var nameFieldFocused: Bool
 
     init(file: DayFile, url: URL) {
         _file = State(initialValue: file)
@@ -432,6 +433,7 @@ struct FilePreviewSheet: View {
                 Button {
                     draftName = file.title
                     showRenamePrompt = true
+                    DispatchQueue.main.async { nameFieldFocused = true }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "pencil")
@@ -470,13 +472,65 @@ struct FilePreviewSheet: View {
         .preferredColorScheme(.light)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
-        .alert("重命名文件", isPresented: $showRenamePrompt) {
-            TextField("文件名", text: $draftName)
-            Button("取消", role: .cancel) { }
-            Button("保存") { performRename() }
-        } message: {
-            Text(file.ext.isEmpty ? "给文件起个新名字。" : "给文件起个新名字，格式保持为 .\(file.ext)。")
+        .overlay {
+            if showRenamePrompt {
+                renameOverlay
+            }
         }
+    }
+
+    // MARK: 重命名弹窗（与手写保存命名弹窗一致：卡片固定在屏幕上方，全键盘在下方，互不遮挡）
+    private var renameOverlay: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { closeRenamePrompt() }
+            VStack(alignment: .leading, spacing: 14) {
+                Text("重命名文件")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(DayTheme.text)
+                Text(file.ext.isEmpty ? "给文件起个新名字。" : "给文件起个新名字，格式保持为 .\(file.ext)。")
+                    .font(.system(size: 13))
+                    .foregroundColor(DayTheme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextField("文件名", text: $draftName)
+                    .focused($nameFieldFocused)
+                    .keyboardType(.default)
+                    .font(.system(size: 16))
+                    .foregroundColor(DayTheme.text)
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                    .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(DayTheme.cardBorder, lineWidth: 1))
+                HStack(spacing: 12) {
+                    Spacer(minLength: 0)
+                    Button("取消") { closeRenamePrompt() }
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(DayTheme.text2)
+                        .padding(.horizontal, 18)
+                        .frame(height: 40)
+                        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+                    Button("保存") { performRename() }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 22)
+                        .frame(height: 40)
+                        .background(DayTheme.blue, in: RoundedRectangle(cornerRadius: 9))
+                }
+            }
+            .padding(22)
+            .frame(width: 440)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+            .shadow(color: Color.black.opacity(0.24), radius: 24, y: 10)
+            .padding(.top, 60)
+        }
+        .ignoresSafeArea(.keyboard)
+    }
+
+    private func closeRenamePrompt() {
+        nameFieldFocused = false
+        showRenamePrompt = false
     }
 
     private func performRename() {
@@ -485,5 +539,6 @@ struct FilePreviewSheet: View {
         file = updated
         url = store.previewURL(for: updated)
         reloadToken = UUID()
+        closeRenamePrompt()
     }
 }

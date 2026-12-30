@@ -137,6 +137,7 @@ struct DayListView: View {
     @State private var scrollProxy: ScrollViewProxy?
     @State private var renameTarget: DayFile?
     @State private var renameDraft = ""
+    @FocusState private var renameFieldFocused: Bool
     /// 待分享的手写文件（弹出选择：图片 / 文档）以及已生成好的分享内容
     @State private var shareDialogNote: DayNote?
     @State private var shareItems: ShareItems?
@@ -154,6 +155,72 @@ struct DayListView: View {
             if let f = info.festival, !f.isEmpty { parts.append(f) }
         }
         return parts.joined(separator: " · ")
+    }
+
+    // MARK: 文件重命名弹窗（与手写保存命名弹窗一致：卡片固定在屏幕上方，全键盘在下方，互不遮挡）
+    private var renameOverlay: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { closeRenamePrompt() }
+            VStack(alignment: .leading, spacing: 14) {
+                Text("重命名文件")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(DayTheme.text)
+                if let ext = renameTarget?.ext, !ext.isEmpty {
+                    Text("给文件起个新名字，格式保持为 .\(ext)。")
+                        .font(.system(size: 13))
+                        .foregroundColor(DayTheme.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("给文件起个新名字。")
+                        .font(.system(size: 13))
+                        .foregroundColor(DayTheme.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                TextField("文件名", text: $renameDraft)
+                    .focused($renameFieldFocused)
+                    .keyboardType(.default)
+                    .font(.system(size: 16))
+                    .foregroundColor(DayTheme.text)
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                    .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(DayTheme.cardBorder, lineWidth: 1))
+                HStack(spacing: 12) {
+                    Spacer(minLength: 0)
+                    Button("取消") { closeRenamePrompt() }
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(DayTheme.text2)
+                        .padding(.horizontal, 18)
+                        .frame(height: 40)
+                        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+                    Button("保存") {
+                        if let target = renameTarget {
+                            items.renameFile(target, to: renameDraft)
+                        }
+                        closeRenamePrompt()
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 22)
+                    .frame(height: 40)
+                    .background(DayTheme.blue, in: RoundedRectangle(cornerRadius: 9))
+                }
+            }
+            .padding(22)
+            .frame(width: 440)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+            .shadow(color: Color.black.opacity(0.24), radius: 24, y: 10)
+            .padding(.top, 60)
+        }
+        .ignoresSafeArea(.keyboard)
+    }
+
+    private func closeRenamePrompt() {
+        renameFieldFocused = false
+        renameTarget = nil
     }
 
     var body: some View {
@@ -194,21 +261,9 @@ struct DayListView: View {
                 }
             }
         }
-        .alert("重命名文件", isPresented: Binding(
-            get: { renameTarget != nil },
-            set: { if !$0 { renameTarget = nil } }
-        )) {
-            TextField("文件名", text: $renameDraft)
-            Button("取消", role: .cancel) { renameTarget = nil }
-            Button("保存") {
-                if let target = renameTarget {
-                    items.renameFile(target, to: renameDraft)
-                }
-                renameTarget = nil
-            }
-        } message: {
-            if let target = renameTarget {
-                Text(target.ext.isEmpty ? "给文件起个新名字。" : "给文件起个新名字，格式保持为 .\(target.ext)。")
+        .overlay {
+            if renameTarget != nil {
+                renameOverlay
             }
         }
         .confirmationDialog("分享手写文件",
@@ -760,6 +815,7 @@ struct DayListView: View {
             Button {
                 renameDraft = file.title
                 renameTarget = file
+                DispatchQueue.main.async { renameFieldFocused = true }
             } label: {
                 Label("重命名文件", systemImage: "pencil")
             }

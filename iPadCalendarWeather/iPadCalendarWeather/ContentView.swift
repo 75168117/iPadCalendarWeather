@@ -257,6 +257,10 @@ struct ContentView: View {
                 } else if let t = store.lastUpdated, Date().timeIntervalSince(t) > 120 {
                     Task { await store.load() }
                 }
+                // 跨天回到前台时，若没打开某天内容页，外部导入目标日期同步到新的一天
+                if dayDetail == nil {
+                    DayItemsStore.shared.resetActiveDayToToday()
+                }
             }
         }
         .onDisappear {
@@ -307,6 +311,10 @@ struct ContentView: View {
         }
         // 从微信「用其他应用打开」/ 分享到日历助手时，系统把文件 URL 传进来，直接保存到当天
         .onOpenURL { url in
+            // 没打开某天内容页时，按当前真实今天保存，避免跨天后仍存到昨天
+            if dayDetail == nil {
+                DayItemsStore.shared.resetActiveDayToToday()
+            }
             DayItemsStore.shared.handleIncomingFile(url)
         }
         .onReceive(NotificationCenter.default.publisher(for: .dayFileImported)) { note in
@@ -1534,6 +1542,10 @@ struct ContentView: View {
         let wasFollowingToday = (selectedDate == oldToday)
         today = newToday
         alarmNow = Date()
+        // 跨零点后，没在看某天内容时，微信等外部导入的目标日期也切到新的一天
+        if dayDetail == nil {
+            DayItemsStore.shared.resetActiveDayToToday()
+        }
         // 用户没手动选过别的日期时，底部/标题的选中日期跟着进入新的一天
         if wasFollowingToday {
             selectedDate = newToday

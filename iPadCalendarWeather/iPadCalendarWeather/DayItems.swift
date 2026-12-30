@@ -249,6 +249,12 @@ final class DayItemsStore: ObservableObject {
         activeDateKey = dateKey
     }
 
+    /// 没有正在查看某天内容时，把外部导入的目标日期校正为「当前真实今天」。
+    /// App 后台跨过零点时 activeDateKey 可能停在昨天，分享文件前应重新取当天日期。
+    func resetActiveDayToToday() {
+        activeDateKey = DayFormat.dateKey(Date())
+    }
+
     // MARK: 查询
 
     func alarmsFor(_ dateKey: String) -> [DayAlarm] {
