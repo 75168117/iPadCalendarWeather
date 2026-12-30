@@ -146,7 +146,7 @@ struct ContentView: View {
     @State private var programmaticScroll = false
     @State private var didInitialScroll = false
     @State private var showCitySheet = false
-    @State private var showUnbalanceCalc = false
+    @State private var showTools = false
     @State private var dayDetail: DayDetailTarget?
     /// 多日期标记：多选模式、已选日期 key、描述编辑弹窗
     @State private var multiSelectMode = false
@@ -268,7 +268,7 @@ struct ContentView: View {
             midnightTimer = nil
         }
         .sheet(isPresented: $showCitySheet) { citySheet }
-        .fullScreenCover(isPresented: $showUnbalanceCalc) { UnbalanceCalculatorSheet() }
+        .fullScreenCover(isPresented: $showTools) { ToolsView() }
         .sheet(item: $markEditorContext) { ctx in
             MarkEditorSheet(dateKeys: ctx.dateKeys,
                             existing: ctx.existing,
@@ -410,7 +410,7 @@ struct ContentView: View {
                     Rectangle().fill(Color.appLine).frame(height: 1)
                     weatherArea(u: u)
                     Spacer(minLength: 0)
-                    unbalanceCalcButton(u: u)
+                    toolsButton(u: u)
                     leftHintCard(u: u)
                 }
                 .frame(minHeight: geo.size.height)
@@ -478,15 +478,15 @@ struct ContentView: View {
         scrollToMonth(mid)
     }
 
-    /// 左下角「不平衡计算器」入口按钮（位于「打开当天内容」上方）
-    private func unbalanceCalcButton(u: CGFloat) -> some View {
+    /// 左下角「工具」入口按钮（位于「打开当天内容」上方，进入工具页面）
+    private func toolsButton(u: CGFloat) -> some View {
         Button {
-            showUnbalanceCalc = true
+            showTools = true
         } label: {
             HStack(spacing: u * 0.008) {
-                Image(systemName: "function")
+                Image(systemName: "wrench.and.screwdriver")
                     .font(.system(size: u * 0.016, weight: .semibold))
-                Text("不平衡计算器")
+                Text("工具")
                     .font(.system(size: u * 0.016, weight: .bold))
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
@@ -2048,6 +2048,82 @@ struct MarkListSheet: View {
     }
 }
 
+
+// MARK: - 工具页面（集中收纳各类实用工具）
+
+struct ToolsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var showCalculator = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DayNavBar(title: "工具", backTitle: "返回", onBack: { dismiss() })
+            Rectangle().fill(DayTheme.line).frame(height: 1)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("实用工具")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(DayTheme.text2)
+                        .padding(.horizontal, 4)
+                    toolCard(
+                        icon: "function",
+                        tint: DayTheme.blue,
+                        title: "三相不平衡计算器",
+                        subtitle: "对称分量法计算正序 / 负序 / 零序电压、电流及不平衡度"
+                    ) {
+                        showCalculator = true
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .background(DayTheme.background)
+        .preferredColorScheme(.light)
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
+        .fullScreenCover(isPresented: $showCalculator) {
+            UnbalanceCalculatorSheet()
+        }
+    }
+
+    private func toolCard(icon: String, tint: Color, title: String, subtitle: String,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(tint.opacity(0.12))
+                        .frame(width: 46, height: 46)
+                    Image(systemName: icon)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundColor(tint)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(DayTheme.text)
+                    Text(subtitle)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(DayTheme.text2)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(DayTheme.text3)
+            }
+            .padding(16)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(DayTheme.cardBorder, lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.04), radius: 6, y: 2)
+        }
+        .buttonStyle(.plain)
+    }
+}
 
 // MARK: - 三相不平衡计算器（参照 Windows 版 UnbalenceCalcurator，对称分量法）
 
