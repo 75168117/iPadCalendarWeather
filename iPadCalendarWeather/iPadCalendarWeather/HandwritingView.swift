@@ -883,8 +883,8 @@ struct HandwritingView: View {
                     UserDefaults.standard.set(Double(clamped), forKey: PenType.widthKey(penType))
                 })
     }
-    /// 手写区域外圈再留 10mm 空白，拖动时看到空白与外框就知道到了纸张边缘
-    private var marginLogical: CGFloat { logicalWidth * (10.0 / paperWidthMM) }
+    /// 手写区域外圈留 4mm 空白，拖动时看到空白与外框就知道到了纸张边缘（留白收紧，纸面更大）
+    private var marginLogical: CGFloat { logicalWidth * (4.0 / paperWidthMM) }
     private var paperOuterSize: CGSize {
         CGSize(width: canvasSize.width + marginLogical * 2,
                height: canvasSize.height + marginLogical * 2)
@@ -919,7 +919,7 @@ struct HandwritingView: View {
     /// 纸面宽度铺满工具栏之外的全部可用宽度，高度按纸张比例自动伸缩（横竖屏切换时宽高随之变化），
     /// 再叠加手指捏合的缩放倍数
     private func displayScale(viewport: CGSize) -> CGFloat {
-        let pad = min(viewport.width, viewport.height) * 0.01
+        let pad = min(viewport.width, viewport.height) * 0.004
         let fitWidth = max(80, viewport.width - pad) / paperOuterSize.width
         return fitWidth * zoomScale
     }
@@ -963,7 +963,7 @@ struct HandwritingView: View {
                     // 横屏：设置移到左侧竖排（紧凑窄栏），纸面占右侧全部空间
                     HStack(spacing: 0) {
                         toolbarVertical
-                            .frame(width: min(86, max(66, outer.size.width * 0.065)))
+                            .frame(width: min(130, max(100, outer.size.width * 0.10)))
                             .frame(maxHeight: .infinity)
                             .background(Color.appCardSoft.opacity(0.55))
                         Rectangle().fill(DayTheme.line).frame(width: 1)
@@ -1104,11 +1104,9 @@ struct HandwritingView: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 10) {
                 verticalSection("笔 / 橡皮") {
-                    VStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         compactToolButton("笔", active: tool == .pen) { tool = (tool == .pen ? .pan : .pen) }
-                            .frame(maxWidth: .infinity)
                         compactToolButton("橡皮", active: tool == .eraser) { tool = (tool == .eraser ? .pan : .eraser) }
-                            .frame(maxWidth: .infinity)
                     }
                 }
                 verticalSection("笔型") {
@@ -1122,7 +1120,7 @@ struct HandwritingView: View {
                     }
                 }
                 verticalSection("粗细 \(String(format: "%.1fmm", currentPenWidthMM))") {
-                    VStack(spacing: 3) {
+                    HStack(spacing: 5) {
                         Slider(value: penWidthBinding,
                                in: penType.minWidthMM...penType.maxWidthMM,
                                step: 0.1)
@@ -1131,7 +1129,7 @@ struct HandwritingView: View {
                             .font(.system(size: 11, weight: .semibold))
                             .monospacedDigit()
                             .foregroundColor(DayTheme.text2)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .frame(width: 30, alignment: .trailing)
                     }
                 }
                 verticalSection("颜色") {
@@ -1168,15 +1166,13 @@ struct HandwritingView: View {
                     }
                 }
                 verticalSection("操作") {
-                    VStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         compactToolButton("撤销", active: false) { canvasRef?.undoManager?.undo() }
-                            .frame(maxWidth: .infinity)
                         compactToolButton("清空", active: false) { clearCanvas() }
-                            .frame(maxWidth: .infinity)
                     }
                 }
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 10)
             .padding(.vertical, 10)
         }
     }
@@ -1354,7 +1350,7 @@ struct HandwritingView: View {
                 .allowsHitTesting(false)
         }
         .frame(width: canvasSize.width, height: canvasSize.height)
-        // 手写区域四周加 10mm 空白，作为到边缘的提示
+        // 手写区域四周加 4mm 空白，作为到边缘的提示
         .padding(marginLogical)
         .background(Color.white)
         .scaleEffect(scale)
@@ -1402,7 +1398,7 @@ struct HandwritingView: View {
     /// 纸比视口矮/窄时需向负方向平移让顶部/左侧贴住视口。
     private func startOffset(viewport: CGSize) -> CGSize {
         // 按默认适配缩放（zoom = 1）计算，不受当前捏合倍数影响
-        let pad = min(viewport.width, viewport.height) * 0.01
+        let pad = min(viewport.width, viewport.height) * 0.004
         let scale = max(80, viewport.width - pad) / paperOuterSize.width
         let pw = paperOuterSize.width * scale
         let ph = paperOuterSize.height * scale
