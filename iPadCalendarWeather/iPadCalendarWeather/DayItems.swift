@@ -586,6 +586,19 @@ final class DayItemsStore: ObservableObject {
         return note
     }
 
+    /// 只重命名手写文件显示名称，不改动画布/笔迹内容
+    @discardableResult
+    func renameNote(_ note: DayNote, to rawTitle: String) -> DayNote {
+        let clean = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        var updated = note
+        if !clean.isEmpty { updated.title = clean }
+        if let i = notes.firstIndex(where: { $0.id == note.id }) {
+            notes[i] = updated
+            save()
+        }
+        return updated
+    }
+
     func deleteNote(_ note: DayNote) {
         try? fm.removeItem(at: noteDrawingURL(note))
         try? fm.removeItem(at: noteThumbURL(note))

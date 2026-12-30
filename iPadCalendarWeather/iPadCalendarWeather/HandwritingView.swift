@@ -845,6 +845,12 @@ struct HandwritingView: View {
     @State private var showNamePrompt = false
     @State private var draftName = ""
     @FocusState private var nameFieldFocused: Bool
+    /// 重命名（与微信文件预览页一致：顶部卡片 + 大键盘）
+    @State private var showRenamePrompt = false
+    @State private var renameDraft = ""
+    @FocusState private var renameFieldFocused: Bool
+    /// 重命名后的名字（编辑已有手写时立即落盘；新建时作为待保存的默认名）
+    @State private var customTitle: String? = nil
     @State private var showSizeSheet = false
     /// 纸张尺寸（毫米），默认 A4，可修改；修改后保存到该手写记录里
     @State private var paperWidthMM: CGFloat = PaperSizes.defaultWidth
@@ -907,7 +913,7 @@ struct HandwritingView: View {
 
     private var dateKey: String { DayFormat.dateKey(date) }
     private var defaultName: String {
-        existing?.title ?? DayItemsStore.shared.nextNoteTitle(on: dateKey)
+        customTitle ?? existing?.title ?? DayItemsStore.shared.nextNoteTitle(on: dateKey)
     }
 
     private var hintText: String {
@@ -947,6 +953,22 @@ struct HandwritingView: View {
                             .foregroundColor(DayTheme.text3)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
+                        Button {
+                            promptRename()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("重命名")
+                                    .font(.system(size: 14, weight: .semibold))
+                            }
+                            .foregroundColor(DayTheme.blue)
+                            .padding(.horizontal, 10)
+                            .frame(height: 30)
+                            .background(DayTheme.blue.opacity(0.10), in: Capsule())
+                            .overlay(Capsule().stroke(DayTheme.blue.opacity(0.30), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
                         Button {
                             promptSave()
                         } label: {
@@ -993,10 +1015,83 @@ struct HandwritingView: View {
                             onSelectFormat: { fmt in paperFormat = fmt })
         }
         .overlay {
-            if showNamePrompt {
+            if showRenamePrompt {
+                renameOverlay
+            } else if showNamePrompt {
                 saveNameOverlay
             }
         }
+    }
+
+    // MARK: 重命名手写文件弹窗（与微信文件重命名一致：卡片固定在屏幕上方，大键盘在下方，互不遮挡）
+
+    private var renameOverlay: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { closeRenamePrompt() }
+            VStack(alignment: .leading, spacing: 14) {
+                Text("重命名手写")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(DayTheme.text)
+                Text("给这份手写起个新名字。")
+                    .font(.system(size: 13))
+                    .foregroundColor(DayTheme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextField("文件名", text: $renameDraft)
+                    .focused($renameFieldFocused)
+                    .keyboardType(.default)
+                    .font(.system(size: 16))
+                    .foregroundColor(DayTheme.text)
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                    .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(DayTheme.cardBorder, lineWidth: 1))
+                HStack(spacing: 12) {
+                    Spacer(minLength: 0)
+                    Button("取消") { closeRenamePrompt() }
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(DayTheme.text2)
+                        .padding(.horizontal, 18)
+                        .frame(height: 40)
+                        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+                    Button("保存") { performRename() }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 22)
+                        .frame(height: 40)
+                        .background(DayTheme.blue, in: RoundedRectangle(cornerRadius: 9))
+                }
+            }
+            .padding(22)
+            .frame(width: 440)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+            .shadow(color: Color.black.opacity(0.24), radius: 24, y: 10)
+            .padding(.top, 60)
+        }
+        .ignoresSafeArea(.keyboard)
+    }
+
+    private func promptRename() {
+        renameDraft = defaultName
+        showRenamePrompt = true
+        DispatchQueue.main.async { renameFieldFocused = true }
+    }
+
+    private func closeRenamePrompt() {
+        renameFieldFocused = false
+        showRenamePrompt = false
+    }
+
+    private func performRename() {
+        let trimmed = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed.isEmpty ? defaultName : trimmed
+        customTitle = title
+        if let existing = existing {
+            _ = DayItemsStore.shared.renameNote(existing, to: title)
+        }
+        closeRenamePrompt()
     }
 
     // MARK: 保存手写文件命名弹窗（卡片固定在屏幕上半部分，全键盘在下半部分，互不遮挡）
