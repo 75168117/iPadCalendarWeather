@@ -251,6 +251,13 @@ struct HandwritingCanvas: UIViewRepresentable {
         private var pencilReleaseWork: DispatchWorkItem?
         /// 手写笔抬笔后的缓冲时间，避免连续书写间隙手掌轻微移动误触拖动/缩放
         private let pencilGracePeriod: TimeInterval = 0.8
+        /// 手掌/虎口接触半径远大于手指，超过此值判为掌拒，不参与拖纸
+        private let palmRadiusThreshold: CGFloat = 18
+        /// 手指需按住多久才允许拖纸，避免握笔落屏瞬间手掌擦碰把纸带走
+        private let panHoldDelay: TimeInterval = 0.28
+        private var panCandidateWork: DispatchWorkItem?
+        private var panActivated = false
+        private var panCandidateStart: CGPoint = .zero
 
         init(_ parent: HandwritingCanvas) {
             self.parent = parent
@@ -279,7 +286,9 @@ struct HandwritingCanvas: UIViewRepresentable {
                     // 若手指正拖着纸张，立即中断，避免写字时纸张被手/衣服带走
                     let wasActive = fingerPan.state == .began || fingerPan.state == .changed
                     fingerPan.isEnabled = false
-                    if wasActive { parent.onHoldPanEnded() }
+                    cancelPanCandidate()
+                    if wasActive || panActivated { parent.onHoldPanEnded() }
+                    panActivated = false
                 } else if fingerPan.isEnabled != shouldEnableFingerPan {
                     fingerPan.isEnabled = shouldEnableFingerPan
                 }
@@ -290,28 +299,58 @@ struct HandwritingCanvas: UIViewRepresentable {
             }
         }
 
-        /// 只让手指等非手写笔触摸拖动画纸；手写笔书写期间屏蔽手指/手掌/衣服
+        /// 只让手指等非手写笔触摸拖动画纸；手写笔书写期间屏蔽手指/手掌/衣服，并拒绝大面积掌拒触摸
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldReceive touch: UITouch) -> Bool {
             if gestureRecognizer is FingerPanGestureRecognizer {
                 guard touch.type != .pencil else { return false }
-                return !isPencilSuppressed
+                guard !isPencilSuppressed else { return false }
+                // 手掌/虎口/衣服接触面积大，判为掌拒，不触发拖纸
+                guard touch.majorRadius <= palmRadiusThreshold else { return false }
+                return true
             }
             return true
+        }
+
+        private func cancelPanCandidate() {
+            panCandidateWork?.cancel()
+            panCandidateWork = nil
         }
 
         @objc func handleFingerPan(_ gr: FingerPanGestureRecognizer) {
             switch gr.state {
             case .began:
-                panStartWindowPoint = gr.location(in: nil)
-                parent.onHoldPanBegan()
+                panActivated = false
+                panCandidateStart = gr.location(in: nil)
+                // 长按门控：按住足够时间才允许拖纸，握笔落屏的瞬时擦碰不会移动纸张
+                cancelPanCandidate()
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self = self,
+                          (gr.state == .began || gr.state == .changed),
+                          !self.isPencilSuppressed else { return }
+                    self.panStartWindowPoint = gr.location(in: nil)
+                    self.panActivated = true
+                    self.parent.onHoldPanBegan()
+                }
+                panCandidateWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + panHoldDelay, execute: work)
             case .changed:
+                guard panActivated else {
+                    // 门控期内手指若明显滑动（握笔落屏擦碰），取消候选，不拖纸
+                    let p = gr.location(in: nil)
+                    if hypot(p.x - panCandidateStart.x, p.y - panCandidateStart.y) > 12 {
+                        cancelPanCandidate()
+                    }
+                    return
+                }
                 // 用窗口坐标算位移（屏幕点），不受画布缩放影响
                 let p = gr.location(in: nil)
                 parent.onHoldPanChanged(CGSize(width: p.x - panStartWindowPoint.x,
                                                height: p.y - panStartWindowPoint.y))
             case .ended, .cancelled, .failed:
-                parent.onHoldPanEnded()
+                cancelPanCandidate()
+                if panActivated { parent.onHoldPanEnded() }
+                panActivated = false
             default:
                 break
             }
