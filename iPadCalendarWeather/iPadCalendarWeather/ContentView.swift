@@ -2406,14 +2406,14 @@ struct PhasorDiagramSheet: View {
     @State private var ub = "220"
     @State private var uc = "220"
     @State private var uaAng = "0"
-    @State private var ubAng = "-120"
-    @State private var ucAng = "120"
+    @State private var ubAng = "120"
+    @State private var ucAng = "240"
     @State private var ia = "5"
     @State private var ib = "5"
     @State private var ic = "5"
     @State private var iaAng = "0"
-    @State private var ibAng = "-120"
-    @State private var icAng = "120"
+    @State private var ibAng = "120"
+    @State private var icAng = "240"
 
     var body: some View {
         ZStack {
@@ -2463,7 +2463,7 @@ struct PhasorDiagramSheet: View {
 
     private var inputSection: some View {
         VStack(alignment: .center, spacing: 12) {
-            Text("输入（角度以逆时针为正，0° 指向右侧）")
+            Text("输入（角度以顺时针为正、0° 指向右侧，与不平衡计算器一致；正序为 0° / 120° / 240°）")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(DayTheme.text2)
             HStack(alignment: .top, spacing: 56) {
@@ -2590,20 +2590,21 @@ struct PhasorDiagramSheet: View {
         ctx.stroke(axes, with: .color(Color.black.opacity(0.08)), lineWidth: 1)
 
         // 每 30° 辐条
+        // 角度以顺时针为正（0° 指向右侧）：屏幕坐标 y 向下，故直接用 +sin
         var spokes = Path()
         for i in 1..<12 where i % 3 != 0 {
             let a = Double(i) * 30.0 * Double.pi / 180.0
-            let p = CGPoint(x: c.x + CGFloat(cos(a)) * r, y: c.y - CGFloat(sin(a)) * r)
+            let p = CGPoint(x: c.x + CGFloat(cos(a)) * r, y: c.y + CGFloat(sin(a)) * r)
             spokes.move(to: c)
             spokes.addLine(to: p)
         }
         ctx.stroke(spokes, with: .color(Color.black.opacity(0.05)), lineWidth: 1)
 
-        // 角度刻度标注
-        let marks: [(String, Double)] = [("0°", 0), ("90°", 90), ("180°", 180), ("-90°", -90)]
+        // 角度刻度标注（顺时针：90° 在下、270° 在上）
+        let marks: [(String, Double)] = [("0°", 0), ("90°", 90), ("180°", 180), ("270°", 270)]
         for (t, deg) in marks {
             let a = deg * Double.pi / 180.0
-            let p = CGPoint(x: c.x + CGFloat(cos(a)) * (r + 15), y: c.y - CGFloat(sin(a)) * (r + 15))
+            let p = CGPoint(x: c.x + CGFloat(cos(a)) * (r + 15), y: c.y + CGFloat(sin(a)) * (r + 15))
             ctx.draw(Text(t).font(.system(size: 10)).foregroundColor(DayTheme.text3), at: p, anchor: .center)
         }
 
@@ -2634,8 +2635,9 @@ struct PhasorDiagramSheet: View {
             let len = maxLen * CGFloat(min(item.mag / maxMag, 1.0))
             guard len > 4 else { continue }
             let rad = item.ang * Double.pi / 180.0
+            // 顺时针为正：屏幕 y 向下，+sin 即顺时针方向
             let end = CGPoint(x: center.x + CGFloat(cos(rad)) * len,
-                              y: center.y - CGFloat(sin(rad)) * len)
+                              y: center.y + CGFloat(sin(rad)) * len)
             var shaft = Path()
             shaft.move(to: center)
             shaft.addLine(to: end)
@@ -2679,14 +2681,15 @@ struct PhasorDiagramSheet: View {
         // 1. 电压相序
         let duB = norm180(vs[1].ang - vs[0].ang)
         let duC = norm180(vs[2].ang - vs[0].ang)
-        let isPos = abs(duB + 120) <= 6 && abs(duC - 120) <= 6
-        let isNeg = abs(duB - 120) <= 6 && abs(duC + 120) <= 6
+        // 顺时针为正：正序为 Ub = Ua+120°（滞后），Uc = Ua+240°（即 -120°，超前）
+        let isPos = abs(duB - 120) <= 6 && abs(duC + 120) <= 6
+        let isNeg = abs(duB + 120) <= 6 && abs(duC - 120) <= 6
         if isPos {
             out.append(PhasorDiag(level: 0, text: "电压相序：正序（Ub 滞后 Ua 120°，Uc 超前 Ua 120°）"))
         } else if isNeg {
             out.append(PhasorDiag(level: 2, text: "电压相序：逆序（Ub 超前 Ua 120°），请检查电压相序接线"))
         } else {
-            out.append(PhasorDiag(level: 1, text: String(format: "电压相序异常：Ub 与 Ua 夹角 %.1f°、Uc 与 Ua 夹角 %.1f°（正序应为 -120°、+120°）", duB, duC)))
+            out.append(PhasorDiag(level: 1, text: String(format: "电压相序异常：Ub 与 Ua 夹角 %.1f°、Uc 与 Ua 夹角 %.1f°（正序应为 +120°、-120°）", duB, duC)))
         }
 
         // 2. 电压幅值平衡
@@ -2714,9 +2717,10 @@ struct PhasorDiagramSheet: View {
             let phi = norm180(cs[i].ang - vs[i].ang)
             pis.append(phi)
             let cf = cos(phi * Double.pi / 180.0)
+            // 顺时针为正：I 的角度比 U 大即滞后
             var rel = "同相"
-            if phi < -0.5 { rel = String(format: "滞后 %.1f°", -phi) }
-            else if phi > 0.5 { rel = String(format: "超前 %.1f°", phi) }
+            if phi > 0.5 { rel = String(format: "滞后 %.1f°", phi) }
+            else if phi < -0.5 { rel = String(format: "超前 %.1f°", -phi) }
             out.append(PhasorDiag(level: abs(phi) > 90.0 ? 2 : 0,
                                   text: String(format: "%@ 相：I %@，cosφ = %.3f", phases[i], rel, cf)))
         }
