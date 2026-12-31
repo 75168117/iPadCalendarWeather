@@ -2054,6 +2054,7 @@ struct MarkListSheet: View {
 struct ToolsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCalculator = false
+    @State private var showPhasor = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -2073,6 +2074,14 @@ struct ToolsView: View {
                     ) {
                         showCalculator = true
                     }
+                    toolCard(
+                        icon: "hexagon",
+                        tint: DayTheme.amber,
+                        title: "三相相量 / 六角图",
+                        subtitle: "输入电压电流幅值与角度绘制矢量图，辅助判断相序、极性及接线是否正确"
+                    ) {
+                        showPhasor = true
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
@@ -2086,6 +2095,9 @@ struct ToolsView: View {
         .persistentSystemOverlays(.hidden)
         .fullScreenCover(isPresented: $showCalculator) {
             UnbalanceCalculatorSheet()
+        }
+        .fullScreenCover(isPresented: $showPhasor) {
+            PhasorDiagramSheet()
         }
     }
 
@@ -2361,5 +2373,408 @@ struct UnbalanceCalculatorSheet: View {
         return [fmt(r.pos, 2), fmt(r.neg, 2), fmt(r.zero, 2),
                 fmt(r.unbalNeg, 4), fmt(r.unbalZero, 4),
                 fmt(r.posAng, 2), fmt(r.negAng, 2), fmt(r.zeroAng, 2)]
+    }
+}
+
+// MARK: - 三相相量 / 六角图
+
+private enum PhasorPalette {
+    static let ua = Color(red: 0.16, green: 0.42, blue: 0.76)
+    static let ub = Color(red: 0.10, green: 0.56, blue: 0.66)
+    static let uc = Color(red: 0.50, green: 0.33, blue: 0.78)
+    static let ia = Color(red: 0.87, green: 0.52, blue: 0.06)
+    static let ib = Color(red: 0.85, green: 0.33, blue: 0.24)
+    static let ic = Color(red: 0.17, green: 0.56, blue: 0.32)
+}
+
+private struct PhasorItem {
+    let name: String
+    let mag: Double
+    let ang: Double
+    let color: Color
+}
+
+private struct PhasorDiag {
+    let level: Int   // 0 正常 / 1 注意 / 2 异常
+    let text: String
+}
+
+struct PhasorDiagramSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var ua = "220"
+    @State private var ub = "220"
+    @State private var uc = "220"
+    @State private var uaAng = "0"
+    @State private var ubAng = "-120"
+    @State private var ucAng = "120"
+    @State private var ia = "5"
+    @State private var ib = "5"
+    @State private var ic = "5"
+    @State private var iaAng = "0"
+    @State private var ibAng = "-120"
+    @State private var icAng = "120"
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.28)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss() }
+            VStack(spacing: 0) {
+                headerBar
+                Rectangle().fill(DayTheme.line).frame(height: 1)
+                ScrollView {
+                    VStack(alignment: .center, spacing: 16) {
+                        inputSection
+                        HStack(alignment: .top, spacing: 20) {
+                            diagramCard
+                            analysisCard
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 18)
+                }
+            }
+            .frame(width: 900, height: 720)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: Color.black.opacity(0.22), radius: 24, y: 10)
+        }
+        .preferredColorScheme(.light)
+    }
+
+    private var headerBar: some View {
+        HStack {
+            Text("三相相量 / 六角图")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundColor(DayTheme.text)
+            Spacer()
+            Button("完成") { dismiss() }
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(DayTheme.blue)
+        }
+        .padding(.horizontal, 24)
+        .frame(height: 56)
+        .background(DayTheme.bg)
+    }
+
+    // MARK: 输入区
+
+    private var inputSection: some View {
+        VStack(alignment: .center, spacing: 12) {
+            Text("输入（角度以逆时针为正，0° 指向右侧）")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(DayTheme.text2)
+            HStack(alignment: .top, spacing: 56) {
+                voltageInputs
+                currentInputs
+            }
+        }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 22)
+        .frame(maxWidth: .infinity)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
+    }
+
+    private var voltageInputs: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            inputHeader(mag: "电压幅值（V）", ang: "电压角度（°）")
+            inputRow(name: "Ua", mag: $ua, ang: $uaAng)
+            inputRow(name: "Ub", mag: $ub, ang: $ubAng)
+            inputRow(name: "Uc", mag: $uc, ang: $ucAng)
+        }
+    }
+
+    private var currentInputs: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            inputHeader(mag: "电流幅值（A）", ang: "电流角度（°）")
+            inputRow(name: "Ia", mag: $ia, ang: $iaAng)
+            inputRow(name: "Ib", mag: $ib, ang: $ibAng)
+            inputRow(name: "Ic", mag: $ic, ang: $icAng)
+        }
+    }
+
+    private func inputHeader(mag: String, ang: String) -> some View {
+        HStack(spacing: 14) {
+            Text("").frame(width: 28)
+            Text(mag).font(.system(size: 13, weight: .semibold)).foregroundColor(DayTheme.text2)
+                .frame(width: 112, alignment: .center)
+            Text(ang).font(.system(size: 13, weight: .semibold)).foregroundColor(DayTheme.text2)
+                .frame(width: 112, alignment: .center)
+        }
+    }
+
+    private func inputRow(name: String, mag: Binding<String>, ang: Binding<String>) -> some View {
+        HStack(spacing: 14) {
+            Text(name).font(.system(size: 13)).foregroundColor(DayTheme.text2)
+                .frame(width: 28, alignment: .leading)
+            numField(mag).frame(width: 112)
+            numField(ang).frame(width: 112)
+        }
+    }
+
+    private func numField(_ text: Binding<String>) -> some View {
+        TextField("", text: text)
+            .font(.system(size: 13))
+            .foregroundColor(DayTheme.text)
+            .keyboardType(.numbersAndPunctuation)
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(DayTheme.line, lineWidth: 1))
+    }
+
+    // MARK: 矢量图
+
+    private var voltagePhasors: [PhasorItem]? {
+        guard let a = Double(ua), let b = Double(ub), let c = Double(uc),
+              let aa = Double(uaAng), let ba = Double(ubAng), let ca = Double(ucAng),
+              a > 0, b > 0, c > 0 else { return nil }
+        return [PhasorItem(name: "Ua", mag: a, ang: aa, color: PhasorPalette.ua),
+                PhasorItem(name: "Ub", mag: b, ang: ba, color: PhasorPalette.ub),
+                PhasorItem(name: "Uc", mag: c, ang: ca, color: PhasorPalette.uc)]
+    }
+
+    private var currentPhasors: [PhasorItem]? {
+        guard let a = Double(ia), let b = Double(ib), let c = Double(ic),
+              let aa = Double(iaAng), let ba = Double(ibAng), let ca = Double(icAng),
+              a > 0, b > 0, c > 0 else { return nil }
+        return [PhasorItem(name: "Ia", mag: a, ang: aa, color: PhasorPalette.ia),
+                PhasorItem(name: "Ib", mag: b, ang: ba, color: PhasorPalette.ib),
+                PhasorItem(name: "Ic", mag: c, ang: ca, color: PhasorPalette.ic)]
+    }
+
+    private var diagramCard: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 18) {
+                legendItem(color: PhasorPalette.ua, text: "电压相量")
+                legendItem(color: PhasorPalette.ia, text: "电流相量")
+            }
+            Canvas { ctx, size in
+                drawDiagram(ctx: &ctx, size: size)
+            }
+            .frame(width: 392, height: 392)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
+    }
+
+    private func legendItem(color: Color, text: String) -> some View {
+        HStack(spacing: 6) {
+            Capsule().fill(color).frame(width: 16, height: 4)
+            Text(text).font(.system(size: 12)).foregroundColor(DayTheme.text2)
+        }
+    }
+
+    private func drawDiagram(ctx: inout GraphicsContext, size: CGSize) {
+        let c = CGPoint(x: size.width / 2, y: size.height / 2)
+        let r = min(size.width, size.height) * 0.40
+
+        // 同心圆
+        var rings = Path()
+        rings.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+        rings.addEllipse(in: CGRect(x: c.x - r * 0.5, y: c.y - r * 0.5, width: r, height: r))
+        ctx.stroke(rings, with: .color(Color.black.opacity(0.10)), lineWidth: 1)
+
+        // 十字主轴
+        var axes = Path()
+        axes.move(to: CGPoint(x: c.x - r, y: c.y))
+        axes.addLine(to: CGPoint(x: c.x + r, y: c.y))
+        axes.move(to: CGPoint(x: c.x, y: c.y - r))
+        axes.addLine(to: CGPoint(x: c.x, y: c.y + r))
+        ctx.stroke(axes, with: .color(Color.black.opacity(0.08)), lineWidth: 1)
+
+        // 每 30° 辐条
+        var spokes = Path()
+        for i in 1..<12 where i % 3 != 0 {
+            let a = Double(i) * 30.0 * Double.pi / 180.0
+            let p = CGPoint(x: c.x + CGFloat(cos(a)) * r, y: c.y - CGFloat(sin(a)) * r)
+            spokes.move(to: c)
+            spokes.addLine(to: p)
+        }
+        ctx.stroke(spokes, with: .color(Color.black.opacity(0.05)), lineWidth: 1)
+
+        // 角度刻度标注
+        let marks: [(String, Double)] = [("0°", 0), ("90°", 90), ("180°", 180), ("-90°", -90)]
+        for (t, deg) in marks {
+            let a = deg * Double.pi / 180.0
+            let p = CGPoint(x: c.x + CGFloat(cos(a)) * (r + 15), y: c.y - CGFloat(sin(a)) * (r + 15))
+            ctx.draw(Text(t).font(.system(size: 10)).foregroundColor(DayTheme.text3), at: p, anchor: .center)
+        }
+
+        // 电压矢量（长）、电流矢量（短，独立缩放）
+        if let vs = voltagePhasors {
+            let maxV = max(vs.map { $0.mag }.max() ?? 1.0, 1.0)
+            drawVectors(&ctx, items: vs, center: c, maxLen: r * 0.92, maxMag: maxV, lineWidth: 2.6, labelSize: 12)
+        }
+        if let cs = currentPhasors {
+            let maxI = max(cs.map { $0.mag }.max() ?? 1.0, 1.0)
+            drawVectors(&ctx, items: cs, center: c, maxLen: r * 0.60, maxMag: maxI, lineWidth: 2.0, labelSize: 11)
+        }
+
+        // 原点
+        var dot = Path()
+        dot.addEllipse(in: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5))
+        ctx.fill(dot, with: .color(DayTheme.text))
+    }
+
+    private func drawVectors(_ ctx: inout GraphicsContext,
+                             items: [PhasorItem],
+                             center: CGPoint,
+                             maxLen: CGFloat,
+                             maxMag: Double,
+                             lineWidth: CGFloat,
+                             labelSize: CGFloat) {
+        for item in items {
+            let len = maxLen * CGFloat(min(item.mag / maxMag, 1.0))
+            guard len > 4 else { continue }
+            let rad = item.ang * Double.pi / 180.0
+            let end = CGPoint(x: center.x + CGFloat(cos(rad)) * len,
+                              y: center.y - CGFloat(sin(rad)) * len)
+            var shaft = Path()
+            shaft.move(to: center)
+            shaft.addLine(to: end)
+            ctx.stroke(shaft, with: .color(item.color),
+                       style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+
+            let dir = atan2(end.y - center.y, end.x - center.x)
+            let head: CGFloat = lineWidth * 3.0 + 2
+            var arrow = Path()
+            arrow.move(to: end)
+            arrow.addLine(to: CGPoint(x: end.x - cos(dir - 0.42) * head, y: end.y - sin(dir - 0.42) * head))
+            arrow.move(to: end)
+            arrow.addLine(to: CGPoint(x: end.x - cos(dir + 0.42) * head, y: end.y - sin(dir + 0.42) * head))
+            ctx.stroke(arrow, with: .color(item.color),
+                       style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+
+            let lp = CGPoint(x: end.x + cos(dir) * 14, y: end.y + sin(dir) * 14)
+            ctx.draw(Text(item.name)
+                        .font(.system(size: labelSize, weight: .semibold))
+                        .foregroundColor(item.color),
+                     at: lp, anchor: .center)
+        }
+    }
+
+    // MARK: 接线辅助判断
+
+    private func norm180(_ x: Double) -> Double {
+        var v = x.truncatingRemainder(dividingBy: 360.0)
+        if v > 180 { v -= 360 }
+        if v <= -180 { v += 360 }
+        return v
+    }
+
+    private var diagnostics: [PhasorDiag] {
+        guard let vs = voltagePhasors, let cs = currentPhasors else {
+            return [PhasorDiag(level: 1, text: "请先输入完整的电压、电流幅值与角度（幅值需大于 0）。")]
+        }
+        var out: [PhasorDiag] = []
+        let phases = ["A", "B", "C"]
+
+        // 1. 电压相序
+        let duB = norm180(vs[1].ang - vs[0].ang)
+        let duC = norm180(vs[2].ang - vs[0].ang)
+        let isPos = abs(duB + 120) <= 6 && abs(duC - 120) <= 6
+        let isNeg = abs(duB - 120) <= 6 && abs(duC + 120) <= 6
+        if isPos {
+            out.append(PhasorDiag(level: 0, text: "电压相序：正序（Ub 滞后 Ua 120°，Uc 超前 Ua 120°）"))
+        } else if isNeg {
+            out.append(PhasorDiag(level: 2, text: "电压相序：逆序（Ub 超前 Ua 120°），请检查电压相序接线"))
+        } else {
+            out.append(PhasorDiag(level: 1, text: String(format: "电压相序异常：Ub 与 Ua 夹角 %.1f°、Uc 与 Ua 夹角 %.1f°（正序应为 -120°、+120°）", duB, duC)))
+        }
+
+        // 2. 电压幅值平衡
+        let vmax = vs.map { $0.mag }.max() ?? 0
+        let vmin = vs.map { $0.mag }.min() ?? 0
+        let vavg = vs.map { $0.mag }.reduce(0, +) / 3.0
+        let vdev = vavg > 0 ? (vmax - vmin) / vavg * 100.0 : 0
+        if vdev <= 5 {
+            out.append(PhasorDiag(level: 0, text: String(format: "电压幅值基本平衡（最大偏差 %.1f%%）", vdev)))
+        } else {
+            out.append(PhasorDiag(level: 1, text: String(format: "电压幅值不平衡（最大偏差 %.1f%%），请核查电压回路", vdev)))
+        }
+
+        // 3. 电流相序与电压是否一致
+        let diB = norm180(cs[1].ang - cs[0].ang)
+        if abs(norm180(diB - duB)) <= 10 {
+            out.append(PhasorDiag(level: 0, text: "电流相序与电压一致"))
+        } else {
+            out.append(PhasorDiag(level: 2, text: String(format: "电流相序与电压不一致（Ib 与 Ia 夹角 %.1f°，电压为 %.1f°），疑似相序或相别接错", diB, duB)))
+        }
+
+        // 4. 各相 φ 与 cosφ
+        var pis: [Double] = []
+        for i in 0..<3 {
+            let phi = norm180(cs[i].ang - vs[i].ang)
+            pis.append(phi)
+            let cf = cos(phi * Double.pi / 180.0)
+            var rel = "同相"
+            if phi < -0.5 { rel = String(format: "滞后 %.1f°", -phi) }
+            else if phi > 0.5 { rel = String(format: "超前 %.1f°", phi) }
+            out.append(PhasorDiag(level: abs(phi) > 90.0 ? 2 : 0,
+                                  text: String(format: "%@ 相：I %@，cosφ = %.3f", phases[i], rel, cf)))
+        }
+
+        // 5. 极性反接提示
+        var hasNeg = false
+        for i in 0..<3 where abs(pis[i]) > 90.0 { hasNeg = true }
+        if hasNeg {
+            out.append(PhasorDiag(level: 2, text: "存在 cosφ 为负的相：电流与电压夹角超过 90°，疑似电流互感器极性反接"))
+        }
+
+        // 6. 相别错位提示（某相电流与另一相电压接近同相）
+        var mismatch = 0
+        for i in 0..<3 where abs(pis[i]) > 45.0 {
+            for j in 0..<3 where j != i {
+                let d = abs(norm180(cs[i].ang - vs[j].ang))
+                if d <= 20.0 && d < abs(pis[i]) - 20.0 && mismatch < 2 {
+                    out.append(PhasorDiag(level: 2, text: "I\(phases[i].lowercased()) 与 U\(phases[j].lowercased()) 接近同相，疑似 \(phases[i])、\(phases[j]) 相别接错"))
+                    mismatch += 1
+                }
+            }
+        }
+        return out
+    }
+
+    private var analysisCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("接线辅助判断")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(DayTheme.text2)
+            ForEach(0..<diagnostics.count, id: \.self) { i in
+                diagRow(diagnostics[i])
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(width: 380, alignment: .topLeading)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(DayTheme.line, lineWidth: 1))
+    }
+
+    private func diagRow(_ d: PhasorDiag) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Circle()
+                .fill(diagColor(d.level))
+                .frame(width: 7, height: 7)
+                .padding(.top, 5)
+            Text(d.text)
+                .font(.system(size: 12.5))
+                .foregroundColor(DayTheme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func diagColor(_ level: Int) -> Color {
+        if level == 0 { return DayTheme.green }
+        if level == 1 { return DayTheme.amber }
+        return DayTheme.red
     }
 }
