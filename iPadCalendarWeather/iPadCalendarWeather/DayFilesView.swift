@@ -448,16 +448,6 @@ struct FilePreviewSheet: View {
                     .overlay(Capsule().stroke(DayTheme.blue.opacity(0.30), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
-                Button {
-                    dismiss()
-                } label: {
-                    Text("完成")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(DayTheme.blue)
-                        .padding(.vertical, 6)
-                        .padding(.leading, 8)
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 18)
             .frame(height: 50)
